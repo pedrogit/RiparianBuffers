@@ -98,6 +98,51 @@ selectIntersecting <- function(x, region) {
   x[keep, ]
 }
 
+#' Remove mapped water without accepting invalid overlay geometry
+#'
+#' GEOS can return nested shells when subtracting complex valid polygons.
+#' Retrying the same exact difference in smaller rectangles avoids that case
+#' without snapping coordinates or changing buffer widths. Only invalid results
+#' trigger subdivision; failure after eight levels stops rather than clamps.
+subtractLakeInteriors <- function(area, water, depth = 0L) {
+  if (is.null(area) || is.null(water)) {
+    return(area)
+  }
+  # Intersections can also introduce nested shells; repair operands, not the
+  # difference, because repairing the latter alone can put lake water back.
+  if (!all(terra::is.valid(area))) {
+    area <- terra::makeValid(area)
+  }
+  if (!all(terra::is.valid(water))) {
+    water <- terra::makeValid(water)
+  }
+  result <- polygonOnly(terra::erase(area, water))
+  if (is.null(result) || all(terra::is.valid(result))) {
+    return(result)
+  }
+  if (depth >= 8L) {
+    stop("Lake-interior subtraction remains invalid after subdivision.")
+  }
+  boxes <- terra::as.polygons(terra::rast(
+    terra::ext(area),
+    nrows = 2L,
+    ncols = 2L,
+    crs = terra::crs(area)
+  ))
+  parts <- lapply(seq_len(nrow(boxes)), function(i) {
+    subtractLakeInteriors(
+      intersectPolygons(area, boxes[i, ]),
+      suppressWarnings(intersectPolygons(water, boxes[i, ])),
+      depth = depth + 1L
+    )
+  })
+  result <- unionPolygons(parts)
+  if (!is.null(result) && !all(terra::is.valid(result))) {
+    stop("Lake-interior subtraction is invalid after merging subdivisions.")
+  }
+  result
+}
+
 #' Build the lake-and-buffer area of one tile
 #'
 #' tileBox is a grid-aligned polygon. Inputs have the same projected metre CRS.
@@ -105,6 +150,14 @@ selectIntersecting <- function(x, region) {
 #' hydro_class columns. Empty classes are valid. Preparation resolves fallbacks.
 #' Buffers use GEOS polygonal circular arcs (30 segments per quadrant), not a
 #' distance raster. "Exact" coverage refers to the resulting vector polygons.
+#'
+#' setLakeInteriorTo1 must be one non-missing logical value (default TRUE).
+#' TRUE unions all mapped lake interiors with the buffers, regardless of lake
+#' buffer width or water-surface jurisdiction coverage. FALSE subtracts the
+#' union of all mapped lake interiors from every buffer, including stream
+#' overlaps, while retaining exterior shoreline buffers. This changes geometry,
+#' not whole raster-cell values. Returns dissolved geometry only, or NULL when
+#' no area remains; inputs are unchanged.
 buildLakeBufferArea <- function(
   tileBox,
   studyArea,
@@ -113,8 +166,21 @@ buildLakeBufferArea <- function(
   streams,
   lakes,
   tileInStudy = intersectPolygons(tileBox, studyArea),
-  maxWidth = max(as.matrix(policy[, c("small_stream", "large_stream", "small_lake", "large_lake")]))
+  maxWidth = max(as.matrix(policy[, c(
+    "small_stream",
+    "large_stream",
+    "small_lake",
+    "large_lake"
+  )])),
+  setLakeInteriorTo1 = TRUE
 ) {
+  if (
+    !is.logical(setLakeInteriorTo1) ||
+      length(setLakeInteriorTo1) != 1L ||
+      is.na(setLakeInteriorTo1)
+  ) {
+    stop("setLakeInteriorTo1 must be one non-missing logical value.")
+  }
   # Direct callers get the same defaults; tiled callers reuse their prepared tile area and width.
   if (is.null(tileInStudy)) {
     return(NULL)
@@ -168,7 +234,9 @@ buildLakeBufferArea <- function(
       # A zero width contributes no buffered band for this class and jurisdiction.
       for (width in unique(classWidths[classWidths > 0])) {
         # Jurisdictions that use this width and have area in the tile.
-        sameWidth <- which(classWidths == width & !vapply(tileJurisdictions, is.null, NA))
+        sameWidth <- which(
+          classWidths == width & !vapply(tileJurisdictions, is.null, NA)
+        )
         if (!length(sameWidth)) {
           next
         }
@@ -176,14 +244,19 @@ buildLakeBufferArea <- function(
         # of these jurisdictions (feature touches the jurisdiction's bounding box
         # grown by the width). Features that cannot reach any are never buffered.
         # Extents are built from plain vectors: terra's ext + numeric shifts them.
-        reachable <- Reduce(`|`, lapply(sameWidth, function(j) {
-          reach <- terra::as.polygons(
-            terra::ext(as.vector(terra::ext(tileJurisdictions[[j]])) +
-              c(-width, width, -width, width)),
-            crs = terra::crs(tileInStudy)
-          )
-          terra::is.related(source, reach, "intersects")
-        }))
+        reachable <- Reduce(
+          `|`,
+          lapply(sameWidth, function(j) {
+            reach <- terra::as.polygons(
+              terra::ext(
+                as.vector(terra::ext(tileJurisdictions[[j]])) +
+                  c(-width, width, -width, width)
+              ),
+              crs = terra::crs(tileInStudy)
+            )
+            terra::is.related(source, reach, "intersects")
+          })
+        )
         if (!any(reachable)) {
           next
         }
@@ -195,9 +268,12 @@ buildLakeBufferArea <- function(
         # depends only on source within one width of that point. The trim edge
         # lies at least two widths beyond every jurisdiction, so no point in a
         # jurisdiction sees it. The extra width is a safety margin.
-        sameWidthExtents <- do.call(rbind, lapply(sameWidth, function(j) {
-          as.vector(terra::ext(tileJurisdictions[[j]]))
-        }))
+        sameWidthExtents <- do.call(
+          rbind,
+          lapply(sameWidth, function(j) {
+            as.vector(terra::ext(tileJurisdictions[[j]]))
+          })
+        )
         trimBox <- terra::ext(
           min(sameWidthExtents[, 1]) - 2 * width,
           max(sameWidthExtents[, 2]) + 2 * width,
@@ -222,12 +298,16 @@ buildLakeBufferArea <- function(
       }
     }
   }
-  # Water surfaces are independent of policy and jurisdiction coverage. Even a
-  # lake with its shoreline far outside the tile must fill its interior cells.
+  # Use all mapped water, regardless of policy or shoreline distance, for either mode.
   water <- intersectPolygons(nearLakes, tileInStudy)
-  if (!is.null(water)) {
+  if (setLakeInteriorTo1 && !is.null(water)) {
     pieces[[length(pieces) + 1L]] <- water
   }
-  # Union policy bands and lake surfaces to return the non-overlapping lake-and-buffer area of the tile.
-  unionPolygons(pieces)
+  # Dissolve before subtraction so overlapping buffers and lakes count only once.
+  area <- unionPolygons(pieces)
+  # Polygon buffers already include their lake interiors; stream buffers may overlap them too.
+  if (!setLakeInteriorTo1 && !is.null(area) && !is.null(water)) {
+    area <- subtractLakeInteriors(area, unionPolygons(list(water)))
+  }
+  area
 }

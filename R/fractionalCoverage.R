@@ -18,7 +18,10 @@ exactTileFractions <- function(template, lakeBufferArea) {
   terra::values(grid) <- 1
   # Request native cell IDs to put extracted coverage back in raster order.
   hits <- exactextractr::exact_extract(
-    grid, sf::st_as_sf(lakeBufferArea), include_cell = TRUE, progress = FALSE
+    grid,
+    sf::st_as_sf(lakeBufferArea),
+    include_cell = TRUE,
+    progress = FALSE
   )
   hits <- do.call(rbind, hits)
   # No returned intersections means the initialized all-zero answer is complete.
@@ -57,6 +60,12 @@ exactTileFractions <- function(template, lakeBufferArea) {
 #' The files are first built in a temporary folder and then copied to the output
 #' folder, so the output folder never holds a half-written result.
 #'
+#' setLakeInteriorTo1 is a single non-missing logical, default TRUE. FALSE
+#' removes mapped lake interiors from the combined buffer geometry before
+#' extraction and optional vector export. Exterior shoreline buffers remain;
+#' mixed lake/land cells can be nonzero. Both modes use full grid-cell area as
+#' the denominator and retain NA outside studyArea, without land normalization.
+#'
 #' Planar cell coverage requires exactextractr; sf provides vector export because
 #' terra 1.9.27 cannot append to an existing file with writeVector(insert=TRUE),
 #' while sf's GDAL append also supports empty layers. The vector is a single
@@ -72,6 +81,8 @@ exactTileFractions <- function(template, lakeBufferArea) {
 #' final files are copied to the output folder. Resuming is off when the vector is
 #' exported, since the lake-and-buffer areas are not saved. A failing tile is
 #' reported by number, position and extent.
+#' Changing setLakeInteriorTo1 invalidates saved tiles; raw source caches are
+#' independent of this output choice.
 fractionalCoverage <- function(
   studyArea,
   PlanningGrid,
@@ -84,7 +95,8 @@ fractionalCoverage <- function(
   tileCells = 128L,
   exportVector = FALSE,
   workers = 1L,
-  resume = TRUE
+  resume = TRUE,
+  setLakeInteriorTo1 = TRUE
 ) {
   # Validate the tile dimension before using it as a sequence increment or size.
   if (
@@ -117,6 +129,13 @@ fractionalCoverage <- function(
   }
   if (!is.logical(resume) || length(resume) != 1L || is.na(resume)) {
     stop("resume must be one non-missing logical value.")
+  }
+  if (
+    !is.logical(setLakeInteriorTo1) ||
+      length(setLakeInteriorTo1) != 1L ||
+      is.na(setLakeInteriorTo1)
+  ) {
+    stop("setLakeInteriorTo1 must be one non-missing logical value.")
   }
   if (!requireNamespace("sf", quietly = TRUE)) {
     stop("Exact planar coverage requires package 'sf'; install it explicitly.")
@@ -249,11 +268,13 @@ fractionalCoverage <- function(
     resolution = terra::res(PlanningGrid),
     dim = c(nr, nc),
     crs = terra::crs(PlanningGrid),
-    exportVector = exportVector
+    exportVector = exportVector,
+    setLakeInteriorTo1 = setLakeInteriorTo1
   )
   tileFunctions <- list(
     processTile,
     buildLakeBufferArea,
+    subtractLakeInteriors,
     exactTileFractions,
     clipToJurisdiction,
     selectIntersecting,
@@ -281,7 +302,10 @@ fractionalCoverage <- function(
     saved <- saved[saved %in% tiles$id]
     if (length(saved)) {
       message(
-        "Resuming: ", length(saved), " of ", totalTiles,
+        "Resuming: ",
+        length(saved),
+        " of ",
+        totalTiles,
         " tiles were finished by an earlier run."
       )
     }
@@ -345,8 +369,13 @@ fractionalCoverage <- function(
     run = processTile,
     ctx = ctx,
     helpers = c(
-      "buildLakeBufferArea", "exactTileFractions", "clipToJurisdiction",
-      "selectIntersecting", "intersectPolygons", "unionPolygons",
+      "buildLakeBufferArea",
+      "subtractLakeInteriors",
+      "exactTileFractions",
+      "clipToJurisdiction",
+      "selectIntersecting",
+      "intersectPolygons",
+      "unionPolygons",
       "polygonOnly"
     ),
     workers = workers,
@@ -420,7 +449,9 @@ fractionalCoverage <- function(
   )
   completed <- TRUE
   # Saved tiles are only useful until the final files exist.
-  if (!is.null(progressDir)) unlink(progressDir, recursive = TRUE)
+  if (!is.null(progressDir)) {
+    unlink(progressDir, recursive = TRUE)
+  }
   # Return both the opened raster and the paths consumers need for subsequent use.
   list(
     riparianFraction = result,

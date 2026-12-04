@@ -6,7 +6,7 @@ defineModule(
     name = "RiparianBuffers",
     description = paste(
       "Exact combined lake-and-riparian-buffer coverage, using the width of the jurisdiction each buffer lands in.",
-      "Mapped lake interiors are included; the denominator is the full grid-cell area.",
+      "Mapped lake interiors are included by default, or excluded with setLakeInteriorTo1 = FALSE; the denominator is the full grid-cell area.",
       "Outside-study cells are NA. This is not a classification of harvestable land."
     ),
     keywords = c("hydrology", "riparian", "exact coverage"),
@@ -28,6 +28,14 @@ defineModule(
     reqdPkgs = list("SpaDES.core", "terra", "sf", "exactextractr"),
     # Processing controls affect tile size and export, not jurisdiction policy widths.
     parameters = bindrows(
+      defineParameter(
+        "setLakeInteriorTo1",
+        "logical",
+        TRUE,
+        NA,
+        NA,
+        "Include mapped lake interiors in coverage. FALSE removes lake interiors from all buffers while retaining exterior shoreline buffers."
+      ),
       defineParameter(
         "tileCells",
         "numeric",
@@ -128,7 +136,7 @@ defineModule(
       createsOutput(
         "Riparian",
         "list",
-        "riparianFraction: combined lake-and-buffer coverage/full cell area; lakeInteriorsExcluded=FALSE; lake-water overlaps counted once. Includes policy and provenance; never replaces Riparian."
+        "riparianFraction: combined coverage/full cell area; lakeInteriorsExcluded=!setLakeInteriorTo1; overlaps counted once. Includes policy and provenance; never replaces Riparian."
       )
     )
   )

@@ -44,6 +44,90 @@ testthat::test_that("lake interiors, shoreline buffers and overlaps count once",
   testthat::expect_equal(sol_vals(sol_run(sol_prepared(f))$riparianFraction), 1)
 })
 
+testthat::test_that("excluding lake interiors retains exterior buffers and removes stream overlaps", {
+  f <- sol_fixture(20)
+  f$lakes <- rbind(sol_rect(-100, 30, -100, 200), sol_rect(20, 50, -100, 200))
+  f$lakes$Lake_area <- c(1, 0.5)
+  f$streams <- sol_line(45)
+  p <- sol_prepared(f)
+  result <- sol_run(p, export = TRUE, setLakeInteriorTo1 = FALSE)
+  testthat::expect_equal(
+    sol_vals(result$riparianFraction),
+    0.2,
+    tolerance = 1e-6
+  )
+  shape <- terra::vect(result$vectorBufferFile)
+  testthat::expect_equal(
+    exactTileFractions(p$PlanningGrid, shape),
+    0.2,
+    tolerance = 1e-6
+  )
+  testthat::expect_identical(
+    suppressWarnings(intersectPolygons(shape, p$lakes)),
+    NULL
+  )
+  f$policy <- sol_policy(0)
+  testthat::expect_equal(
+    sol_vals(
+      sol_run(sol_prepared(f), setLakeInteriorTo1 = FALSE)$riparianFraction
+    ),
+    0
+  )
+  f$policy <- sol_policy(20)
+  f$lakes <- sol_rect(-1000, 1000, -1000, 1000)
+  f$lakes$Lake_area <- 10
+  empty <- sol_run(sol_prepared(f), export = TRUE, setLakeInteriorTo1 = FALSE)
+  testthat::expect_equal(sol_vals(empty$riparianFraction), 0)
+  testthat::expect_equal(
+    nrow(sf::st_read(empty$vectorBufferFile, quiet = TRUE)),
+    0L
+  )
+  for (bad in list(NA, 1, "TRUE", logical(), c(TRUE, FALSE))) {
+    sol_error(sol_run(p, setLakeInteriorTo1 = bad), "setLakeInteriorTo1")
+  }
+})
+
+testthat::test_that("invalid lake subtraction retries exact subdivisions without changing area", {
+  original <- terra::erase
+  calls <- 0L
+  testthat::local_mocked_bindings(
+    erase = function(x, y, ...) {
+      calls <<- calls + 1L
+      if (calls == 1L) {
+        return(terra::vect(sf::st_sf(
+          geometry = sf::st_combine(sf::st_geometry(sf::st_as_sf(rbind(x, x))))
+        )))
+      }
+      original(x, y, ...)
+    },
+    .package = "terra"
+  )
+  # Overlapping duplicate parts simulate the invalid overlay output.
+  area <- sol_rect()
+  water <- sol_rect(0, 50)
+  result <- subtractLakeInteriors(area, water)
+  testthat::expect_gt(calls, 1L)
+  testthat::expect_equal(all(terra::is.valid(result)), TRUE)
+  testthat::expect_equal(sum(terra::expanse(result, transform = FALSE)), 5000)
+  testthat::expect_equal(
+    exactTileFractions(sol_fixture()$PlanningGrid, result),
+    0.5
+  )
+  testthat::expect_identical(subtractLakeInteriors(NULL, water), NULL)
+  testthat::expect_identical(subtractLakeInteriors(area, NULL), area)
+  invalid <- terra::vect(sf::st_sf(
+    geometry = sf::st_combine(
+      sf::st_geometry(sf::st_as_sf(rbind(area, area)))
+    )
+  ))
+  repaired <- subtractLakeInteriors(invalid, water)
+  testthat::expect_equal(all(terra::is.valid(repaired)), TRUE)
+  testthat::expect_equal(
+    exactTileFractions(sol_fixture()$PlanningGrid, repaired),
+    0.5
+  )
+})
+
 testthat::test_that("receiving policy and margin features cross jurisdiction and study borders", {
   f <- sol_fixture()
   f$Jurisdiction <- rbind(sol_rect(0, 50), sol_rect(50, 100))
@@ -117,7 +201,10 @@ testthat::test_that("partial study cells, non-square cells and tiled append agre
   testthat::expect_equal(summed, dissolved, tolerance = 1e-9)
   testthat::expect_match(basename(tiled$vectorBufferFile), "[.]gpkg$")
   testthat::expect_true(file.exists(tiled$vectorBufferFile))
-  testthat::expect_identical(sf::st_layers(tiled$vectorBufferFile)$name, "riparian_buffers")
+  testthat::expect_identical(
+    sf::st_layers(tiled$vectorBufferFile)$name,
+    "riparian_buffers"
+  )
   testthat::expect_null(whole$vectorBufferFile)
   testthat::expect_length(list.files(dirname(whole$rasterFile), "\\.gpkg$"), 0)
 })

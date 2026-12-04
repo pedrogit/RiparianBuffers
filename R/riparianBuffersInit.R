@@ -2,10 +2,14 @@
 #'
 #' Checks that `studyArea` and `PlanningGrid` exist, refuses to continue if an
 #' optional input was promised by another module but is missing, and validates
-#' the parameters `tileCells`, `exportVectorBuffer` and `fringeMaxArea_km2`.
+#' this module's parameters, including the logical `setLakeInteriorTo1`.
 #' Then runs `prepareRiparianInputs` and `fractionalCoverage` and stores the
 #' raster and its provenance in `sim$Riparian`. Files go to this module's
 #' own folders so the original module's outputs are untouched.
+#' setLakeInteriorTo1 defaults to TRUE; FALSE excludes all mapped lake interiors
+#' from the buffer geometry, not whole mixed raster cells. The result records
+#' this choice and lakeInteriorsExcluded = !setLakeInteriorTo1; full-cell area
+#' remains the denominator in both modes.
 riparianBuffersInit <- function(sim) {
   # Require spatial context before preparing any optional data or writing outputs.
   required <- c("studyArea", "PlanningGrid")
@@ -54,6 +58,14 @@ riparianBuffersInit <- function(sim) {
   # Export is optional, but the decision must be one explicit TRUE or FALSE.
   if (!is.logical(export) || length(export) != 1L || is.na(export)) {
     stop("exportVectorBuffer must be one non-missing logical value.")
+  }
+  lakeInterior <- params$setLakeInteriorTo1
+  if (
+    !is.logical(lakeInterior) ||
+      length(lakeInterior) != 1L ||
+      is.na(lakeInterior)
+  ) {
+    stop("setLakeInteriorTo1 must be one non-missing logical value.")
   }
   # Zero disables fringe assignment and keeps the strict check that all land has a jurisdiction.
   fringeMax <- params$fringeMaxArea_km2
@@ -135,7 +147,8 @@ riparianBuffersInit <- function(sim) {
     tileCells = as.integer(tile),
     exportVector = export,
     workers = workers,
-    resume = resume
+    resume = resume,
+    setLakeInteriorTo1 = lakeInterior
   )
   # Prepared copies of the inputs stay local; common input objects are unchanged.
   # Attach scientific conventions and provenance to the raster and export paths.
@@ -146,11 +159,16 @@ riparianBuffersInit <- function(sim) {
       method = "exactextractr projected polygon-cell coverage, grid-aligned sequential tiles",
       coverageTolerance = 1e-6,
       coverageConvention = paste(
-        "Union of mapped lake interiors and buffers using the width of the jurisdiction they land in,",
+        if (lakeInterior) {
+          "Union of mapped lake interiors and buffers using the width of the jurisdiction they land in,"
+        } else {
+          "Buffers using the width of the jurisdiction they land in, with all mapped lake interiors removed,"
+        },
         "clipped to studyArea, divided by FULL grid-cell area including water; outside cells NA.",
-        "This is combined lake-and-riparian-buffer coverage, not riparian land alone or harvestable land."
+        "This is polygon coverage, not a classification of harvestable land."
       ),
-      lakeInteriorsExcluded = FALSE,
+      lakeInteriorsExcluded = !lakeInterior,
+      setLakeInteriorTo1 = lakeInterior,
       borderRule = "Width of the jurisdiction the buffer lands in; streams and lakes across borders are included through a margin as wide as the widest buffer",
       streamConvention = "Stream centrelines do not define explicit river water-surface polygons",
       sourceCRS = prepared$sourceCRS,

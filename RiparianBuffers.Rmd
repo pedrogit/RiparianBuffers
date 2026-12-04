@@ -11,24 +11,25 @@ separate result from `sim$Riparian` and never changes the original module.
 
 # Meaning of the fraction
 
-> The output measures combined lake-and-riparian-buffer coverage, not riparian
-> land alone. Mapped lake water surfaces are included along with policy-width
-> buffers on surrounding land. A grid cell entirely inside a mapped lake
-> and the study area has `riparianFraction = 1`. Lake water overlapped by stream
-> or lake buffers is counted once, not added repeatedly. The denominator is the
-> full grid-cell area, including water. Cells entirely outside the study
-> area are `NA`. These values are a hydrological influence/coverage signal, not
-> a classification of harvestable land.
+> By default (`setLakeInteriorTo1 = TRUE`), mapped lake interiors are included
+> along with policy-width buffers. A grid cell entirely inside a mapped lake
+> and the study area has `riparianFraction = 1`; overlaps are counted once.
+> With `FALSE`, all mapped lake interior geometry is removed from the combined
+> buffers, including stream overlaps, while exterior shoreline buffers remain.
+> Mixed lake and buffered exterior cells may remain nonzero. In both modes the
+> denominator is the full grid-cell area, including water, and cells entirely
+> outside the study area are `NA`. These values are a coverage signal, not a
+> classification of harvestable land.
 
-The engine unions policy buffer polygons and lake interiors before intersecting
-them with cells. Thus 10 ha buffered land plus 5 ha lake water in a 100 ha cell
-is $0.15$, not a land-normalized fraction. Stream centrelines provide buffers
-but not explicit river-water polygons. The lake polygon is the only water
-surface included directly.
+The engine combines policy buffer polygons and either includes or removes mapped
+lake interiors before intersecting them with cells. Thus 10 ha buffered exterior
+land plus 5 ha lake water in a 100 ha cell is $0.15$ by default, or $0.10$ with
+`setLakeInteriorTo1 = FALSE`; neither is land-normalized. Stream centrelines
+provide buffers but not explicit river-water polygons.
 
 ```text
-stream ───── buffer ────────┐
-                            ├─ union once ── cell intersection
+stream and lake buffers ────┐
+                            ├─ include or remove lake interiors ── cell intersection
 mapped lake interior ───────┘
 ```
 
@@ -36,8 +37,8 @@ mapped lake interior ───────┘
 
 Buffers use the width of the jurisdiction they land in, including for a
 feature on the other side of a boundary, and are then clipped to that receiving
-jurisdiction. Lake interiors are independent of policy and jurisdiction
-coverage. `ORD_STRA >= 4` is a large stream and `Lake_area >= 1` km² is a large
+jurisdiction. When included, lake interiors are independent of policy and
+jurisdiction coverage. `ORD_STRA >= 4` is a large stream and `Lake_area >= 1` km² is a large
 lake. The bundled six-province/default table is an analytical assumption, not
 legal advice. Unmatched jurisdictions are recorded as default-policy fallback.
 
@@ -59,14 +60,16 @@ optional unsuffixed inputs are `Jurisdiction`, `riparianBufferPolicy`,
 obtained independently from HydroRIVERS North America and HydroLAKES global.
 Internet and substantial cache storage are required for that route.
 
+The logical module parameter `setLakeInteriorTo1` defaults to `TRUE`.
 The output list includes policy, source/projection metadata, geometry-repair
-and fallback diagnostics, and `lakeInteriorsExcluded = FALSE`. It intentionally
+and fallback diagnostics, and `lakeInteriorsExcluded = !setLakeInteriorTo1`. It intentionally
 has no original-module `raster_m` field.
 
 # Vector export
 
-`exportVectorBuffer = TRUE` (default `FALSE`) writes the final unioned
-lake-and-buffer area as `riparian_buffers.gpkg` next to the GeoTIFF.
+`exportVectorBuffer = TRUE` (default `FALSE`) writes the final lake-and-buffer
+area, with lake interiors included or excluded as configured, as
+`riparian_buffers.gpkg` next to the GeoTIFF.
 `FALSE` writes the identical raster but no vector file, and keeps `resume` available. The GeoPackage is a
 single file with one layer, `riparian_buffers`, and has no practical size limit
 (a Shapefile would stop at 2 GiB). Its short `tile_id` field marks the tile
@@ -83,7 +86,8 @@ sim <- SpaDES.core::simInit(
                  Hydrology_streams = Hydrology_streams,
                  Hydrology_lakes = Hydrology_lakes),
   params = list(RiparianBuffers = list(
-    tileCells = 128L, exportVectorBuffer = TRUE)))
+    tileCells = 128L, setLakeInteriorTo1 = FALSE,
+    exportVectorBuffer = TRUE)))
 sim <- SpaDES.core::spades(sim)
 fraction <- sim$Riparian$riparianFraction
 ```

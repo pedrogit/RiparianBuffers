@@ -92,7 +92,9 @@ testthat::test_that("actual simInit/spades produces isolated result and the vect
     modules = "RiparianBuffers",
     objects = objects,
     paths = paths,
-    params = list(RiparianBuffers = list(tileCells = 1L, exportVectorBuffer = TRUE))
+    params = list(
+      RiparianBuffers = list(tileCells = 1L, exportVectorBuffer = TRUE)
+    )
   )
   sim <- SpaDES.core::spades(sim, debug = FALSE)
   r <- sim$Riparian
@@ -102,6 +104,7 @@ testthat::test_that("actual simInit/spades produces isolated result and the vect
     c(TRUE, TRUE)
   )
   testthat::expect_identical(r$lakeInteriorsExcluded, FALSE)
+  testthat::expect_identical(r$setLakeInteriorTo1, TRUE)
   testthat::expect_identical(r$exportVectorBuffer, TRUE)
   testthat::expect_null(r$raster_m)
   testthat::expect_match(r$coverageConvention, "FULL grid-cell")
@@ -152,11 +155,15 @@ testthat::test_that("standalone default grid is 240 m and supplied 1000 m grid w
 })
 
 testthat::test_that("module parameters default as documented and invalid values are rejected", {
-  mkpaths <- function() list(
-    modulePath = dirname(sol_module),
-    inputPath = sol_dir("p_in"), outputPath = sol_dir("p_out"),
-    cachePath = sol_dir("p_cache"), scratchPath = sol_dir("p_scr")
-  )
+  mkpaths <- function() {
+    list(
+      modulePath = dirname(sol_module),
+      inputPath = sol_dir("p_in"),
+      outputPath = sol_dir("p_out"),
+      cachePath = sol_dir("p_cache"),
+      scratchPath = sol_dir("p_scr")
+    )
+  }
   defaults <- SpaDES.core::simInit(
     times = list(start = 1, end = 1),
     modules = "RiparianBuffers",
@@ -168,6 +175,41 @@ testthat::test_that("module parameters default as documented and invalid values 
   testthat::expect_identical(as.integer(p$workers), 4L)
   testthat::expect_true(p$resume)
   testthat::expect_false(p$exportVectorBuffer)
+  testthat::expect_identical(p$setLakeInteriorTo1, TRUE)
+  excluded <- SpaDES.core::simInit(
+    times = list(start = 1, end = 1),
+    modules = "RiparianBuffers",
+    objects = sol_sim_objects(),
+    paths = mkpaths(),
+    params = list(
+      RiparianBuffers = list(setLakeInteriorTo1 = FALSE, workers = 1L)
+    )
+  )
+  excluded <- SpaDES.core::spades(excluded, debug = FALSE)
+  testthat::expect_identical(excluded$Riparian$lakeInteriorsExcluded, TRUE)
+  testthat::expect_identical(excluded$Riparian$setLakeInteriorTo1, FALSE)
+  testthat::expect_match(
+    excluded$Riparian$coverageConvention,
+    "interiors removed"
+  )
+  included <- SpaDES.core::spades(defaults, debug = FALSE)
+  testthat::expect_equal(
+    sol_vals(included$Riparian$riparianFraction) -
+      sol_vals(excluded$Riparian$riparianFraction),
+    c(0, 0.0625, 0.0625, 0),
+    tolerance = 1e-8
+  )
+  invalid <- SpaDES.core::simInit(
+    times = list(start = 1, end = 1),
+    modules = "RiparianBuffers",
+    objects = sol_sim_objects(),
+    paths = mkpaths(),
+    params = list(RiparianBuffers = list(setLakeInteriorTo1 = NA))
+  )
+  sol_error(
+    suppressWarnings(SpaDES.core::spades(invalid, debug = FALSE)),
+    "setLakeInteriorTo1"
+  )
   for (bad in list(-1, NA_real_, c(1, 2), "a")) {
     sim <- SpaDES.core::simInit(
       times = list(start = 1, end = 1),

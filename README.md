@@ -1,8 +1,9 @@
 # RiparianBuffers
 
 `RiparianBuffers` is a SpaDES module that answers one question for every
-cell of a map grid: **what fraction of this cell is lake water or lies within a
-protective buffer of a lake or stream?** The answer is a single-layer raster,
+cell of a map grid: **what fraction of this cell is covered by lake interiors
+and/or protective buffers of lakes and streams?** Lake interiors are optional.
+The answer is a single-layer raster,
 `sim$Riparian$riparianFraction`, with the same cells as the input
 target reference raster (`PlanningGrid`). The module only reads its inputs and never changes them.
 
@@ -24,7 +25,7 @@ target reference raster (`PlanningGrid`). The module only reads its inputs and n
 | Target reference raster | The grid of square cells the result is reported on. |
 | Jurisdiction | A province or state. Each one has its own buffer widths. |
 | Buffer | A band drawn around a stream or lake, a set distance wide. |
-| Lake-and-buffer area | All the water and buffer area together, with overlaps counted once. |
+| Lake-and-buffer area | The selected lake interiors and buffer area together, with overlaps counted once. |
 | Fraction | The part of one grid cell covered by the lake-and-buffer area, from 0 to 1. |
 | Margin | A strip around the study area, as wide as the widest buffer, so features just outside it still count. |
 | Tile | A block of grid cells (128 x 128 by default) processed one at a time. |
@@ -32,21 +33,23 @@ target reference raster (`PlanningGrid`). The module only reads its inputs and n
 
 ## What the numbers mean
 
-> The output measures combined lake-and-riparian-buffer coverage, not
-> riparian land alone. Mapped lake water surfaces are included along with
-> policy-width buffers on surrounding land. A grid cell entirely inside a
-> mapped lake and the study area has `riparianFraction = 1`. Lake water
-> overlapped by stream or lake buffers is counted once, not added repeatedly.
-> The denominator is the full grid-cell area, including water. Cells
-> entirely outside the study area are `NA`. These values are a hydrological
-> influence/coverage signal, not a classification of harvestable land.
+> By default (`setLakeInteriorTo1 = TRUE`), the output includes mapped lake
+> interiors along with policy-width buffers. A grid cell entirely inside a
+> mapped lake and the study area has `riparianFraction = 1`; overlaps are
+> counted once. With `FALSE`, all mapped lake interior geometry is removed
+> from the combined buffers, including stream-buffer overlaps, while exterior
+> shoreline buffers remain. A cell containing both lake interior and buffered
+> exterior area can therefore remain nonzero. In both modes the denominator
+> is the full grid-cell area, including water, and cells entirely outside the
+> study area are `NA`. These values are a coverage signal, not a classification
+> of harvestable land.
 
-For example, 10 ha of buffered land plus 5 ha of mapped lake water in a 100 ha
-cell gives 15 / 100 = 0.15, after merging any overlap. Streams are lines in the
-source data, so they have no water surface of their own: only lake polygons and
-the buffers contribute.
+For example, 10 ha of buffered exterior land plus 5 ha of mapped lake water in
+a 100 ha cell gives 15 / 100 = 0.15 by default, or 10 / 100 = 0.10 with
+`setLakeInteriorTo1 = FALSE`. Streams are lines in the source data, so they
+have no water surface of their own.
 
-![From streams and lakes to cell fractions](docs/fig_coverage.png)
+![From streams and lakes to cell fractions, with lake interiors included](docs/fig_coverage.png)
 
 Cells on the edge of the study area are still divided by their **full** area, so
 a cell that is only partly inside the study area gets a lower value. A cell that
@@ -112,6 +115,7 @@ A jurisdiction with no row uses the `default` row. Each such case is reported in
 
 | Parameter | Default | Meaning |
 |---|---|---|
+| `setLakeInteriorTo1` | `TRUE` | Logical. Include lake interiors in the union when `TRUE`; when `FALSE`, remove all mapped lake interiors from the combined buffers, retaining exterior shoreline buffers. |
 | `tileCells` | `128` | Cells per tile side. Larger tiles need more memory. |
 | `fringeMaxArea_km2` | `50` | Uncovered land pieces smaller than this take a neighbouring jurisdiction's policy; a larger one stops the run. `0` turns the step off and keeps a strict check. |
 | `exportVectorBuffer` | `FALSE` | `TRUE` also writes the lake-and-buffer area as a GeoPackage (`riparian_buffers.gpkg`); the raster is unchanged. Turns `resume` off, because the tile areas are not saved. |
@@ -164,7 +168,7 @@ flowchart TD
 |---|---|---|
 | 1. Input check | `riparianBuffersInit` | Check that the study area, grid and parameters make sense. |
 | 2. Preparation | `prepareRiparianInputs` | Load, repair and classify the data, and make sure every piece of land has a jurisdiction. |
-| 3. Lake-and-buffer area | `buildLakeBufferArea` | For one tile, draw the buffers and merge them with the lakes. |
+| 3. Lake-and-buffer area | `buildLakeBufferArea` | For one tile, draw and merge the buffers, then include or exclude lake interiors as configured. |
 | 4. Fractions and output | `fractionalCoverage` | Measure how much of each cell the lake-and-buffer area covers, and write the files. |
 
 ### Step A: take only the data that can matter (the margin)
@@ -294,9 +298,9 @@ Functions: `fractionalCoverage`, `exactTileFractions`.
 ### Step E: inside one tile
 
 Step D hands each tile to one function, `buildLakeBufferArea`. Its job is to
-return the **lake-and-buffer area** of the tile: a single polygon made of every
-lake interior plus every riparian buffer that falls inside the tile and the
-study area, with each buffer drawn at the width of the jurisdiction it lands in.
+return the **lake-and-buffer area** of the tile: the union of lake interiors and
+riparian buffers, or the combined buffers with lake interiors removed, inside
+the tile and study area. Each buffer is drawn at the width of the jurisdiction it lands in.
 The module then measures how much of each grid cell this polygon covers (see
 Step D). Producing it correctly is the heart of the module, and it is also the
 slowest part, because a buffer has to be computed around every vertex of a
@@ -370,25 +374,19 @@ flowchart TD
     S --> CU["2 trim to the jurisdictions' box<br/>grown by twice the width"]
     CU --> BU["3 buffer once, shared by all<br/>jurisdictions with this width"]
     BU --> CL["4 clipToJurisdiction<br/>per jurisdiction"]
-    CL --> U["unionPolygons"]
-    H --> LW["lake interiors in the tile"]
-    LW --> U
-    U --> Z["lake-and-buffer area = lake interiors + buffers<br/>overlap counted once"]
+    CL --> U["merge buffers<br/>overlap counted once"]
+    H --> LW["mapped lake interiors in the tile"]
+    U --> Q{"setLakeInteriorTo1?"}
+    LW --> Q
+    Q -- TRUE --> Z["union lake interiors and buffers"]
+    Q -- FALSE --> X["remove all lake interiors from buffers<br/>retain exterior shoreline buffers"]
 ```
 
-When all the classes and widths are done, two more things happen:
-
-- **Add the lake interiors.** The mapped surface of every nearby lake is added
-  to the lake-and-buffer area, whatever the policy says. *Why it matters:* a
-  lake's surface does not depend on a jurisdiction, and a jurisdiction layer may
-  not cover water at all. Without this, a cell lying wholly inside a big lake,
-  possibly far from its shore, would be counted as having no riparian area.
-- **Merge.** All the pieces (buffers from different features, classes and
-  jurisdictions, and the lake interiors) are dissolved into one polygon with no
-  overlaps. *Why it matters:* the pieces overlap, for example where two streams
-  meet or where a buffer runs over a lake. If they were left separate, the same
-  area would be counted more than once and a cell fraction could exceed what is
-  really covered.
+After all classes and widths are processed, the buffer pieces are merged so
+overlaps are counted once. With `setLakeInteriorTo1 = TRUE`, mapped lake
+interiors are also included, regardless of jurisdiction coverage. With `FALSE`,
+all mapped lake interiors are subtracted from the combined buffers, including
+any stream-buffer overlaps; buffers outside the mapped lakes remain.
 
 Functions: `buildLakeBufferArea`, `clipToJurisdiction`, `selectIntersecting`,
 `intersectPolygons`, `unionPolygons`, `polygonOnly`.
@@ -431,10 +429,12 @@ The pictures are drawn by `scripts/make_readme_figures.R` from invented shapes
 | `policyFallback` | Jurisdictions that had no policy row and used `default`. |
 | `fringeAssigned` | Pieces, area and largest piece assigned to each jurisdiction (or `NULL`). |
 | `fringeMaxArea_km2`, `tileCells`, `exportVectorBuffer` | Parameters used. |
-| `method`, `coverageConvention`, `coverageTolerance`, `projectionConvention`, `borderRule`, `streamConvention`, `lakeInteriorsExcluded` | Plain-text description of what was computed (`lakeInteriorsExcluded` is `FALSE`). |
+| `method`, `coverageConvention`, `coverageTolerance`, `projectionConvention`, `borderRule`, `streamConvention` | Description of what was computed. |
+| `lakeInteriorsExcluded` | Logical provenance flag: `!setLakeInteriorTo1`. |
 | `sourceCRS`, `geometryRepairs`, `sources`, `marginWidth_m`, `marginExtent`, `policyAssumption` | Provenance: input coordinate systems, repairs, where data came from, and the margin. |
 
-The GeoPackage is the final lake-and-buffer area (water plus buffers), in the output CRS. It
+The GeoPackage is the final lake-and-buffer area, with lake interiors included or
+excluded according to `setLakeInteriorTo1`, in the output CRS. It
 is not raw stream and lake data and not a habitat boundary. Its `tile_id` field names the
 tile each piece came from. Neighbouring pieces may visibly meet at tile edges;
 those are processing seams, not ecological boundaries, and no area is

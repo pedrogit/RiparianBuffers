@@ -7,6 +7,9 @@
 #' packed vector (NULL when there is none or when `ctx$exportVector` is FALSE). Any error is
 #' re-raised with the tile number, position and extent so the failing tile can
 #' be found and re-run alone.
+#' ctx$setLakeInteriorTo1 is the validated lake-interior choice: TRUE includes
+#' mapped lake interiors; FALSE removes them from all buffers before coverage
+#' and vector packing. Full-cell area and the outside-study NA mask are unchanged.
 processTile <- function(ctx, job) {
   ex <- terra::ext(
     ctx$gridExtent[1] + (job$col - 1) * ctx$resolution[1],
@@ -38,7 +41,8 @@ processTile <- function(ctx, job) {
           ctx$streams,
           ctx$lakes,
           tileInStudy = tileInStudy,
-          maxWidth = ctx$maxWidth
+          maxWidth = ctx$maxWidth,
+          setLakeInteriorTo1 = ctx$setLakeInteriorTo1
         )
         fractions <- exactTileFractions(template, lakeBufferArea)
         # Mark cells outside the study area as NoData, even if a buffer reaches them.
@@ -57,15 +61,24 @@ processTile <- function(ctx, job) {
       }
       list(
         values = values,
-        lakeBufferArea = if (isTRUE(ctx$exportVector) && !is.null(lakeBufferArea)) {
+        lakeBufferArea = if (
+          isTRUE(ctx$exportVector) && !is.null(lakeBufferArea)
+        ) {
           terra::wrap(lakeBufferArea)
         }
       )
     },
     error = function(e) {
       stop(
-        "tile ", job$id, " (row ", job$row, ", column ", job$col,
-        ", extent ", paste(signif(as.vector(ex), 10), collapse = " "), "): ",
+        "tile ",
+        job$id,
+        " (row ",
+        job$row,
+        ", column ",
+        job$col,
+        ", extent ",
+        paste(signif(as.vector(ex), 10), collapse = " "),
+        "): ",
         conditionMessage(e),
         call. = FALSE
       )
@@ -106,6 +119,8 @@ codeSignature <- function(functions) {
 #' Describe everything that determines the tile values
 #'
 #' Saved progress is reused only when this description is identical.
+#' Include setLakeInteriorTo1 so tiles from the other lake-interior mode cannot
+#' be reused, even when the source layers, widths and code are unchanged.
 tileFingerprint <- function(ctx, tileCells, functions) {
   list(
     grid = list(
@@ -117,6 +132,7 @@ tileFingerprint <- function(ctx, tileCells, functions) {
     tileCells = as.integer(tileCells),
     policy = ctx$policy,
     maxWidth = ctx$maxWidth,
+    setLakeInteriorTo1 = ctx$setLakeInteriorTo1,
     layers = lapply(
       ctx[c("studyArea", "Jurisdiction", "streams", "lakes")],
       layerSignature
@@ -134,7 +150,9 @@ openTileProgress <- function(dir, fingerprint) {
   if (dir.exists(dir)) {
     same <- file.exists(file) && identical(readRDS(file), fingerprint)
     if (!same) {
-      message("Saved riparian progress does not match these inputs; starting over.")
+      message(
+        "Saved riparian progress does not match these inputs; starting over."
+      )
       unlink(dir, recursive = TRUE)
     }
   }

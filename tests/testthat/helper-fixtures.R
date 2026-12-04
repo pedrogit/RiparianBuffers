@@ -91,7 +91,8 @@ sol_run <- function(
   f,
   tile = 128L,
   export = FALSE,
-  output = sol_dir("output")
+  output = sol_dir("output"),
+  setLakeInteriorTo1 = TRUE
 ) {
   do.call(
     fractionalCoverage,
@@ -108,7 +109,8 @@ sol_run <- function(
         outputDir = output,
         scratchDir = sol_dir("stage"),
         tileCells = tile,
-        exportVector = export
+        exportVector = export,
+        setLakeInteriorTo1 = setLakeInteriorTo1
       )
     )
   )

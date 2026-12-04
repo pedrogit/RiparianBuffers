@@ -9,17 +9,17 @@ Create the new module without changing the original (`modules/RiparianBuffersOri
 User-selected design:
 - Construct vector lake-and-buffer areas using the actual policy widths; calculate exact polygon–cell area fractions rather than averaging a fine binary raster.
 - Use **policy of the jurisdiction the buffer lands in**: each jurisdiction applies its widths to nearby streams and lakes, including features across its boundary; clip the resulting lake-and-buffer area to the receiving jurisdiction.
-- **Include mapped lake interiors**: union lake water surfaces with the policy-width buffer lake-and-buffer areas. A cell wholly inside a mapped lake and study area has fraction 1, consistent with the original module's normal lake-interior behavior. This supersedes the earlier land-only choice.
+- **Configurable mapped lake interiors**: `setLakeInteriorTo1` is a single non-missing logical parameter, default `TRUE`. By default, union mapped lake water surfaces with the policy-width buffers: a cell wholly inside a mapped lake and study area has fraction 1, consistent with the original module's normal behavior. With `FALSE`, subtract all mapped lake interiors from the combined buffers, including stream-over-lake overlaps, while retaining exterior shoreline buffers. A wholly lake-covered cell then has fraction 0. This is a geometry choice, not a whole-cell overwrite.
 
 The fraction denominator remains the **full grid-cell area**, preserving the fractional-coverage interpretation while exposing the result as `Riparian$riparianFraction`. It is not the fraction of remaining dry land. Clip the numerator to study-area polygons; cells outside the study area are NA, and partially intersecting cells retain the full-cell denominator. Record this definition in output metadata and documentation.
 
-### Required documentation: lake inclusion
+### Required documentation: lake-interior choice
 
 State prominently in the README overview, module metadata/output descriptions, and module manual:
 
-> The output measures combined lake-and-riparian-buffer coverage, not riparian land alone. Mapped lake water surfaces are included along with policy-width buffers on surrounding land. A grid cell entirely inside a mapped lake and the study area has riparianFraction = 1. Lake water overlapped by stream or lake buffers is counted once, not added repeatedly. The denominator is the full grid-cell area, including water. Cells entirely outside the study area are NA. These values are a hydrological influence/coverage signal, not a classification of harvestable land.
+> With `setLakeInteriorTo1 = TRUE` (default), the output measures combined lake-and-riparian-buffer coverage. Mapped lake water surfaces are included along with policy-width buffers; a grid cell entirely inside a mapped lake and study area has riparianFraction = 1. Overlapping areas are counted once. With `FALSE`, all mapped lake interiors are removed from all buffers, including stream overlaps, and a wholly lake-covered cell has fraction 0. Exterior shoreline buffers remain, so mixed lake/land cells can still be nonzero. In both modes, the denominator is the full grid-cell area, including water, and cells entirely outside the study area are NA. Neither mode classifies harvestable land.
 
-Explain that stream centreline data do not define explicit river water-surface polygons; only mapped lake polygons and constructed buffer lake-and-buffer areas contribute. Include a shoreline/stream-over-lake illustration and a worked example: 10 ha buffered land plus 5 ha mapped lake water in a 100 ha cell gives 0.15, with overlapping areas counted once. Explicitly document lake inclusion, which was implicit in the original implementation but not clearly specified in its manuals. Record `lakeInteriorsExcluded = FALSE` in output metadata. Remove superseded land-only wording from all new documentation and examples.
+Explain that stream centreline data do not define explicit river water-surface polygons. Include a shoreline/stream-over-lake illustration and a worked example: 10 ha buffered exterior land plus 5 ha mapped lake water in a 100 ha cell gives 0.15 with `TRUE`, or 0.10 with `FALSE`, counting overlaps once. Neither mode divides by remaining dry-land area. Record `setLakeInteriorTo1` and `lakeInteriorsExcluded = !setLakeInteriorTo1` in output metadata, with a coverage convention describing the selected mode.
 
 ## 1. Scaffold and preserve the interface
 
@@ -56,7 +56,7 @@ Retain source classifications: `ORD_STRA >= 4` for large streams; `Lake_area >= 
 
 Prepare streams and lakes using a study-area envelope expanded by the largest applicable width. Preserve original feature attributes and geometries needed for buffering and lake-interior inclusion. Select lake polygons intersecting the processing area even when their shorelines are outside it, so cells deep inside large lakes are included. Do not crop to the unbuffered study-area boundary before buffering. If supplied streams and lakes coverage is unknown, document that complete margin coverage cannot be guaranteed from feature extents alone.
 
-Check that jurisdiction polygons cover the study-area land where policy widths must be evaluated. Include mapped lake interiors independently of policy assignment, so offshore jurisdiction gaps do not turn wholly lake-covered cells into zero. Gaps on non-lake land remain validation errors. Handle overlapping jurisdiction polygons explicitly rather than allowing arbitrary overwrite.
+Check that jurisdiction polygons cover the study-area land where policy widths must be evaluated, in either lake-interior mode. With `setLakeInteriorTo1 = TRUE`, include mapped lake interiors independently of policy assignment, so offshore jurisdiction gaps do not turn wholly lake-covered cells into zero. With `FALSE`, remove those interiors regardless of policy assignment. Gaps on non-lake land remain validation errors. Handle overlapping jurisdiction polygons explicitly rather than allowing arbitrary overwrite.
 
 Retain the base-R ZIP extraction workaround if required, and validate extracted files. Reuse existing complete raw downloads where feasible, but do not assume old cropped caches contain the margin. Check cached geometries/coverage/provenance before reuse; use separate cache keys for the new module.
 
@@ -68,9 +68,9 @@ For each grid-aligned tile:
 3. For each feature class and applicable policy width, buffer original geometries by that width. Reuse matching class/width results locally where possible.
 4. Clip lake-and-buffer areas to receiving-jurisdiction polygons and the tile and study area.
 5. Union overlapping lake-and-buffer areas so area is counted once.
-6. Union the lake-and-buffer area with **all mapped lake interiors** intersecting the tile and study area, including lakes with zero buffer widths or no assigned water-surface jurisdiction. Count water/stream/lake-buffer overlaps once. Lake interiors are not subtracted.
+6. Apply `setLakeInteriorTo1` using **all mapped lake interiors** intersecting the tile and study area, including lakes with zero buffer widths or no assigned water-surface jurisdiction. With `TRUE`, union these interiors with the buffers. With `FALSE`, subtract their union from the dissolved buffers: merely omitting the lake union is insufficient because polygon buffers already contain lake interiors and stream buffers may overlap them. Preserve exterior shoreline buffers and return an empty area when nothing remains.
 
-Zero widths contribute no surrounding land, but mapped lake interiors still contribute their full area. Empty feature classes are valid and yield no lake-and-buffer area of that class. No fixed 100 m pre-buffer, global distance raster, coarse jurisdiction resampling, or class-order overwrite remains.
+Zero widths contribute no surrounding land; mapped lake interiors contribute their full area only with `setLakeInteriorTo1 = TRUE`. With `FALSE`, lake-interior area contributes zero even if another buffer overlaps it. Empty feature classes are valid and yield no lake-and-buffer area of that class. No fixed 100 m pre-buffer, global distance raster, coarse jurisdiction resampling, or class-order overwrite remains.
 
 Buffering and area calculations use the chosen projected CRS. “Exact” means exact geometric polygon–cell intersection within numerical tolerance, not geodesically exact ground area or proof that source streams and lakes/policy are complete. Document projection distortion and the study-area CRS limitation; do not silently reproject the user's output grid.
 
@@ -84,15 +84,17 @@ Use one output-grid-aligned tiling parameter expressed in cells. Avoid a contine
 
 ### Raster and optional vector export
 
+Pass the validated `setLakeInteriorTo1` choice through initialization, tile context and geometry construction. Include it in the resume fingerprint: changing modes must discard saved tiles rather than reuse fractions from the other mode. Raw source caches need not change because the mapped inputs are the same.
+
 Add module parameter `exportVectorBuffer` of class logical, default **FALSE** (changed from TRUE), validated as one non-missing boolean. In the same module run that writes the fraction GeoTIFF, export `riparian_buffers.gpkg` (a GeoPackage, layer `riparian_buffers`) when this parameter is TRUE. FALSE skips vector export only: the raster and its values must be identical. Use the configured output path and isolated filenames; never overwrite existing results silently.
 
-Export the **final lake-and-buffer area used for the raster numerator**: unioned buffers plus mapped lake interiors, clipped to the study area. Apply receiving-jurisdiction clipping to policy buffers, not to the independently included lake interiors. Do not export raw streams and lakes, uncorrected buffer polygons, or a polygonization of raster cells. Use the same projected CRS as the output raster. Document that this layer represents combined lake-and-buffer coverage, not land-only riparian habitat or an actual ecological-boundary survey.
+Export the **final area used for the raster numerator**: unioned buffers plus mapped lake interiors with `setLakeInteriorTo1 = TRUE`, or unioned buffers with all mapped lake interiors removed with `FALSE`, clipped to the study area. Apply receiving-jurisdiction clipping to policy buffers, not to the independently included or excluded lake interiors. Do not export raw streams and lakes, uncorrected buffer polygons, or a polygonization of raster cells. Use the same projected CRS as the output raster. Document the selected lake-interior mode; this layer is not an actual ecological-boundary survey or a classification of harvestable land.
 
 Support tiled processing without a global dissolve: append non-overlapping tile polygon pieces to the vector layer, using stable short field names such as `tile_id`. Adjacent polygons may share tile seams; document that these are processing boundaries, not ecological boundaries, and do not duplicate area. Validate the installed vector append API. Write a single GeoPackage, which has no practical size limit (a Shapefile is limited to 2 GiB per component); report the main path and store it as `Riparian$vectorBufferFile` (NULL when export is disabled). Also record the raster filename in the output metadata.
 
 The export was first planned as a Shapefile with a 2 GiB size check; it was changed to a GeoPackage so the full Eastern Canada area can be exported. Build the files in module-specific scratch space and copy the completed outputs to the output folder together; identify incomplete exports clearly on failure. For empty lake-and-buffer areas, validate that a correctly projected empty polygon Shapefile can be written and read back; do not invent non-empty placeholder geometry.
 
-Explain the boolean parameter, default FALSE, output location, required sidecars, lake inclusion, tile seams, and FALSE behavior in README/manual and examples.
+Explain `exportVectorBuffer` (default `FALSE`) separately from `setLakeInteriorTo1` (default `TRUE`), including output location, lake-interior behavior, tile seams and raster/vector agreement in both modes, in README/manual and examples.
 
 ## 5. Proposed files
 
@@ -115,8 +117,8 @@ Group small helpers rather than creating further files or adding unrelated infra
 Run offline deterministic synthetic tests before remote data preparation:
 - Straight streams with analytically known 20/30/50 m buffers and cell fractions, including zero width.
 - All four streams and lakes classes and missing classification attributes.
-- Lake shoreline buffers with lake interiors included; stream-over-lake areas counted once.
-- A cell wholly inside a mapped lake and study area returns 1, including a cell far from the shoreline, with zero lake-buffer width, or without offshore jurisdiction coverage. A partly lake-covered cell counts lake area plus non-overlapping buffer area using full-cell area as its denominator. Documentation examples must match these tests.
+- Lake shoreline buffers in both lake-interior modes: included interiors and stream-over-lake areas count once with `TRUE`; all mapped lake interiors, including overlapping lakes and stream overlaps, are removed with `FALSE`, retaining exterior buffers.
+- A cell wholly inside a mapped lake and study area returns 1 with `setLakeInteriorTo1 = TRUE`, or 0 with `FALSE`, including cells far from the shoreline and zero lake-buffer widths. Inclusion is independent of offshore jurisdiction coverage. A partly lake-covered cell uses lake area plus non-overlapping buffer area with `TRUE`, or only exterior buffer area with `FALSE`, always divided by full-cell area. Documentation examples must match these tests.
 - Overlapping stream/lake buffers do not double-count.
 - Two adjacent jurisdictions with unequal widths, including features entirely across the border.
 - Features just outside study-area/tile boundaries that contribute buffers inside.
@@ -127,7 +129,8 @@ Run offline deterministic synthetic tests before remote data preparation:
 - Minimal `simInit()`/`spades()` integration using supplied offline inputs, verifying outputs and no hidden downloads.
 - Compatibility smoke test of the nested fraction structure expected by Landbase, with any adapter explicit; do not modify Landbase.
 - Test independent fallback preparation and supplied-input overrides; verify supplied inputs remain unchanged and no writable file/cache collisions or unexpected shared-state changes occur. Confirm the only output object is `Riparian`.
-- Test default TRUE creates the raster and readable GeoPackage with expected CRS and layer name; FALSE creates no vector output and leaves raster values unchanged. Test tiled append, empty lake-and-buffer areas, pre-existing output protection, invalid boolean values, and agreement between exported polygon coverage and the raster fractions within numerical tolerance.
+- Test `exportVectorBuffer = TRUE` creates the raster and readable GeoPackage with expected CRS and layer name; its default `FALSE` creates no vector output and leaves raster values unchanged. Test tiled append, empty areas, pre-existing output protection, invalid boolean values, and agreement between exported polygon coverage and raster fractions in both lake-interior modes.
+- Test `setLakeInteriorTo1` defaults to `TRUE`, rejects missing/non-logical/multiple values, and is recorded with `lakeInteriorsExcluded = !setLakeInteriorTo1`. Verify tile/worker agreement with `FALSE`, unchanged outside-study NA values, and saved-tile invalidation when the lake-interior choice changes.
 
 The old output is a comparison baseline only, not a correctness oracle: changed policy lake-and-buffer areas are deliberate.
 
