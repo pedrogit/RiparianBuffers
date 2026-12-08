@@ -33,10 +33,12 @@ make_readme_figures <- function(moduleDir) {
   inter <- function(a, b) suppressWarnings(st_intersection(a, b))
   txt <- function(x, y, label, panel) data.frame(x = x, y = y, label = label, panel = panel)
 
+  title_size <- 9
   theme_fig <- function() {
     theme_void(base_size = 10) +
       theme(
-        strip.text = element_text(face = "bold", hjust = 0, size = 9.5, margin = margin(b = 3)),
+        strip.text = element_text(face = "bold", hjust = 0, size = title_size, margin = margin(b = 3)),
+        plot.title = element_text(face = "bold", hjust = 0, size = title_size),
         panel.border = element_rect(colour = "grey70", fill = NA, linewidth = 0.4),
         plot.margin = margin(4, 6, 4, 6), legend.position = "none"
       )
@@ -83,7 +85,7 @@ make_readme_figures <- function(moduleDir) {
     facet_wrap(vars(panel), nrow = 1) +
     coord_sf(xlim = c(0, 100), ylim = c(0, 60), expand = FALSE) +
     theme_fig()
-  save(g1, "fig_coverage.png", 11, 2.9)
+  save(g1, "fig_coverage.png", 9.5, 2.5)
 
   # =============================================================================
   # 2. The margin
@@ -109,13 +111,14 @@ make_readme_figures <- function(moduleDir) {
     geom_sf(data = L(streams[!strSel], "h"), colour = col["greyLine"], linewidth = 0.8) +
     geom_sf(data = L(streams[strSel], "h"), colour = col["stream"], linewidth = 0.9) +
     labb(txt(
-      c(40, 76, 58, 114, 128, 22), c(49, 7, 69, 63, 3, 98),
-      c("study area", "bounding box (dotted)", "margin (dashed) = bounding box grown\nby the widest buffer width",
-        "kept whole,\nnot trimmed at the margin", "too far:\nnot used", "too far: not used"), "h"
+      c(48, 65, 58, 115, 126, 28), c(43, 16, 69, 63, 8, 87),
+      c("study area", "bounding box\n(dotted)", "margin (dashed):\nwidest buffer width",
+        "kept whole:\nnot trimmed", "too far:\nnot used", "too far: not used"), "h"
     ), size = 2.9) +
     coord_sf(xlim = c(0, 138), ylim = c(0, 100), expand = FALSE) +
+    labs(title = "Select features within the study-area margin") +
     theme_fig()
-  save(g2, "fig_margin.png", 6.5, 4.6)
+  save(g2, "fig_margin.png", 4.2, 3.1)
 
   # =============================================================================
   # 3. Width by jurisdiction: the width depends on where the buffer lands
@@ -126,71 +129,101 @@ make_readme_figures <- function(moduleDir) {
   lake3 <- st_sfc(circ(42, 44, 6))
   wA <- 4
   wB <- 10
-  p3 <- c("1. Two jurisdictions, one stream and one lake", "2. Each side uses its own width")
+  p3 <- "Each side uses its own buffer width"
   g3 <- ggplot() +
     geom_sf(data = LP(A, p3), fill = col["A"], colour = NA, alpha = 0.35) +
     geom_sf(data = LP(B, p3), fill = col["B"], colour = NA, alpha = 0.35) +
-    geom_sf(data = L(inter(buf(str3, wA), A), p3[2]), fill = col["Adark"], colour = NA, alpha = 0.8) +
-    geom_sf(data = L(inter(buf(lake3, wA), A), p3[2]), fill = col["Adark"], colour = NA, alpha = 0.8) +
-    geom_sf(data = L(inter(buf(str3, wB), B), p3[2]), fill = col["Bdark"], colour = NA, alpha = 0.8) +
-    geom_sf(data = L(inter(buf(lake3, wB), B), p3[2]), fill = col["Bdark"], colour = NA, alpha = 0.8) +
+    geom_sf(data = L(inter(buf(str3, wA), A), p3), fill = col["Adark"], colour = NA, alpha = 0.8) +
+    geom_sf(data = L(inter(buf(lake3, wA), A), p3), fill = col["Adark"], colour = NA, alpha = 0.8) +
+    geom_sf(data = L(inter(buf(str3, wB), B), p3), fill = col["Bdark"], colour = NA, alpha = 0.8) +
+    geom_sf(data = L(inter(buf(lake3, wB), B), p3), fill = col["Bdark"], colour = NA, alpha = 0.8) +
     geom_sf(data = LP(lake3, p3), fill = col["lake"], colour = col["lakeLine"]) +
     geom_sf(data = LP(str3, p3), colour = col["stream"], linewidth = 0.8) +
     geom_sf(data = LP(st_sfc(st_linestring(rbind(c(50, 0), c(50, 60)))), p3), colour = "grey30", linewidth = 0.6) +
     lab(txt(
-      rep(c(25, 75), 2), rep(56, 4),
-      c("jurisdiction A", "jurisdiction B", "A: width 4", "B: width 10"), rep(p3, each = 2)
+      c(25, 75), c(55, 55),
+      c("Jurisdiction A\nwidth 4", "Jurisdiction B\nwidth 10"), p3
     ), size = 3.1) +
     facet_wrap(vars(panel), nrow = 1) +
     coord_sf(xlim = c(0, 100), ylim = c(0, 60), expand = FALSE) +
     theme_fig()
-  save(g3, "fig_jurisdiction_width.png", 9, 3.4)
+  save(g3, "fig_jurisdiction_width.png", 4.2, 2.9)
 
   # =============================================================================
   # 4. Fringes: small gaps take a neighbour's policy, large holes stop the run
   # =============================================================================
-  study4 <- st_union(st_sfc(box(0, 0, 100, 60)), st_sfc(box(10, 60, 35, 64)))
-  A4 <- st_sfc(box(0, 0, 50, 60))
-  B4 <- st_difference(st_difference(st_sfc(box(50, 0, 100, 60)), st_sfc(box(50, 30, 54, 42))), st_sfc(box(70, 15, 86, 35)))
-  gap <- st_difference(study4, st_union(c(A4, B4)))
-  pieces <- st_cast(st_sfc(gap), "POLYGON")
-  pa <- area(pieces)
-  limit <- 200
-  # Shared border length of each piece with each jurisdiction (within a hair).
-  shared <- sapply(list(A4, B4), function(j) vapply(seq_along(pieces), function(i) {
-    sum(as.numeric(st_length(inter(st_boundary(pieces[i]), buf(j, 0.01)))))
-  }, 1))
-  pick <- ifelse(pa >= limit, NA, max.col(shared, ties.method = "first"))
-  pcx <- st_coordinates(st_centroid(pieces))
-  p4 <- c("1. Jurisdictions leave gaps (red)", "2. Small gaps are assigned; a large hole stops the run")
-  small <- !is.na(pick)
-  g4 <- ggplot() +
-    geom_sf(data = LP(A4, p4), fill = col["A"], colour = "grey30") +
-    geom_sf(data = LP(B4, p4), fill = col["B"], colour = "grey30") +
-    geom_sf(data = L(pieces, p4[1]), fill = col["gap"], colour = col["gap"], linewidth = 0.6) +
-    geom_sf(data = L(pieces[small & pick == 1], p4[2]), fill = col["Adark"], colour = "grey20", linewidth = 0.5) +
-    geom_sf(data = L(pieces[small & pick == 2], p4[2]), fill = col["Bdark"], colour = "grey20", linewidth = 0.5) +
-    geom_sf(data = L(pieces[!small], p4[2]), fill = col["gap"], colour = "grey20", linewidth = 0.5) +
-    lab(txt(c(25, 75), c(30, 52), c("A", "B"), p4[1]), size = 4)
-  # Labels are placed after the pieces are classified, so they match the data.
-  lbl <- do.call(rbind, lapply(seq_along(pieces), function(i) {
-    if (!small[i]) {
-      data.frame(x = pcx[i, 1], y = pcx[i, 2], label = sprintf("area %.0f >= limit %d\nstops the run", pa[i], limit), panel = p4[2])
-    } else if (pcx[i, 2] > 60) {
-      data.frame(x = pcx[i, 1], y = pcx[i, 2] + 5, label = sprintf("area %.0f -> %s", pa[i], c("A", "B")[pick[i]]), panel = p4[2])
-    } else {
-      data.frame(
-        x = pcx[i, 1] + 4, y = pcx[i, 2] + 14,
-        label = sprintf("area %.0f\nborder shared: A %.0f, B %.0f\n-> %s", pa[i], shared[i, 1], shared[i, 2], c("A", "B")[pick[i]]),
-        panel = p4[2]
-      )
-    }
-  }))
-  g4 <- g4 + labb(lbl, size = 2.6, hjust = 0.5) +
-    coord_sf(xlim = c(-2, 102), ylim = c(-2, 72), expand = FALSE) +
-    facet_wrap(vars(panel), nrow = 1) +
-    theme_fig()
-  save(g4, "fig_fringe.png", 10, 3.9)
+  fringe4 <- local({
+    polygon <- function(xy) st_sfc(poly(xy))
+    coast <- function(x) 60 + 3 * sin(x / 12) + 1.5 * cos(x / 5)
+    border <- function(y) 48 + 2.5 * sin(y / 8)
+    x <- seq(0, 100, length.out = 501)
+    y <- seq(0, 70, length.out = 401)
+    land <- polygon(rbind(c(0, 0), c(100, 0), cbind(rev(x), coast(rev(x)))))
+    left <- polygon(rbind(c(0, 0), cbind(border(y), y), c(0, 70)))
+    a <- st_intersection(land, left)
+    b <- st_difference(land, left)
+
+    x <- seq(9, 38, length.out = 241)
+    depth <- 4 * sin(pi * (x - 9) / 29)^1.2
+    coastal <- polygon(rbind(cbind(x, coast(x)), cbind(rev(x), rev(coast(x) - depth))))
+    y <- seq(27, 44, length.out = 241)
+    width <- 4.5 * sin(pi * (y - 27) / 17)^0.8
+    internal <- polygon(rbind(cbind(border(y), y), cbind(rev(border(y) + width), rev(y))))
+    t <- seq(0, 2 * pi, length.out = 241)[-241]
+    radius <- 1 + 0.13 * sin(3 * t + 0.6) + 0.07 * cos(5 * t)
+    hole <- polygon(cbind(79 + 10 * radius * cos(t), 23 + 12 * radius * sin(t)))
+    a <- st_difference(a, coastal)
+    b <- st_difference(b, st_union(c(internal, hole)))
+    gaps <- c(coastal, internal, hole)
+    # One schematic coordinate unit represents 0.5 km.
+    areas <- as.numeric(st_area(gaps)) * 0.5^2
+    shared <- vapply(list(a, b), function(j) {
+      vapply(seq_along(gaps), function(i) {
+        sum(as.numeric(st_length(inter(st_boundary(gaps[i]), st_buffer(j, 0.001)))))
+      }, numeric(1))
+    }, numeric(3))
+    stopifnot(all(st_is_valid(c(a, b, gaps))), all(areas[1:2] < 50), areas[3] >= 50,
+              shared[1, 1] > shared[1, 2], shared[2, 2] > shared[2, 1])
+
+    panel <- "Fringe examples and assignment rules when clipping is FALSE"
+    layer <- function(g, kind) st_sf(panel = panel, kind = kind, geometry = g)
+    base <- rbind(layer(a, "Jurisdiction A"), layer(b, "Jurisdiction B"))
+    fills <- rbind(layer(coastal, "Assigned to A"), layer(internal, "Assigned to B"),
+                   layer(hole, "Uncovered land"))
+    labels <- data.frame(
+      panel = panel, x = c(22, 23, 76, 76), y = c(73, 44, 46, 6),
+      label = c("SEA", sprintf("Coastline fringe\n%.1f km\u00b2 < 50 km\u00b2\nassign to A", areas[1]),
+                sprintf("Gap: %.1f km\u00b2 < 50 km\u00b2\nassign to B\n(longer shared border)", areas[2]),
+                sprintf("Area %.1f km\u00b2 >= 50 km\u00b2\nSTOP: check boundaries", areas[3]))
+    )
+    arrows <- data.frame(panel = panel, x = c(23, 67, 76), y = c(50, 40, 10),
+                         xend = c(24, 51, 77), yend = c(coast(24) - 2, 35, 13))
+    coastline <- st_sfc(st_linestring(cbind(seq(0, 100, length.out = 501),
+                                           coast(seq(0, 100, length.out = 501)))))
+    g4 <- ggplot() +
+      geom_sf(data = base, aes(fill = kind), colour = "grey35", linewidth = 0.45) +
+      geom_sf(data = fills, aes(fill = kind), colour = "grey30", linewidth = 0.4) +
+      geom_sf(data = st_sf(geometry = coastline), colour = col["lakeLine"], linewidth = 0.7) +
+      geom_segment(data = arrows, aes(x, y, xend = xend, yend = yend),
+                   arrow = grid::arrow(length = grid::unit(1.7, "mm")), linewidth = 0.35) +
+      geom_text(data = labels, aes(x, y, label = label), size = 4.8, lineheight = 1.05) +
+      annotate("text", x = 20, y = 23, label = "Jurisdiction A", size = 6.3, fontface = "bold") +
+      annotate("text", x = 79, y = 56, label = "Jurisdiction B", size = 6.3, fontface = "bold") +
+      scale_fill_manual(values = c("Jurisdiction A" = col[["A"]], "Jurisdiction B" = col[["B"]],
+                                   "Uncovered land" = col[["gap"]], "Assigned to A" = col[["Adark"]],
+                                   "Assigned to B" = col[["Bdark"]])) +
+      coord_sf(xlim = c(-1, 101), ylim = c(-1, 79), expand = FALSE) +
+      labs(title = "Coastal and inland fringes: assignment when clipping is FALSE") +
+      theme_void(base_size = 16.5) +
+      theme(legend.position = "none", panel.background = element_rect(fill = "#EAF3FA", colour = NA),
+            panel.border = element_rect(fill = NA, colour = "grey65"),
+            # Match title pixel sizes despite the smaller fringe image's DPI.
+            plot.title = element_text(face = "bold", size = title_size * 130 / 72.25, margin = margin(b = 6)),
+            plot.margin = margin(12, 6, 12, 4))
+    ggsave(file.path(out, "fig_fringe.png"), g4, width = 7, height = 6.5,
+           dpi = 72.25, bg = "white")
+    list(pieces = data.frame(area = areas, pick = c(1L, 2L, NA_integer_)), shared = shared)
+  })
 
   # =============================================================================
   # 5. Tiles
@@ -204,16 +237,20 @@ make_readme_figures <- function(moduleDir) {
   area5 <- st_union(c(buf(str5, 6), buf(lake5, 6), lake5))
   cells5 <- st_make_grid(st_bbox(c(xmin = 30, ymin = 30, xmax = 60, ymax = 60)), cellsize = 5)
   # Two separate plots (the second is zoomed) placed side by side with grid.
-  ttl <- theme(plot.title = element_text(face = "bold", size = 9.5, hjust = 0))
+  # Use the fringe figure's title style and export resolution without scaling guesses.
+  tileTitle <- theme(plot.title = element_text(
+    face = "bold", size = title_size * 130 / 101.15,
+    hjust = 0, margin = margin(b = 6)
+  ))
   gA <- ggplot() +
     geom_sf(data = L(tiles[!hit], "a"), fill = "grey88", colour = "grey60", linewidth = 0.3) +
     geom_sf(data = L(study5, "a"), fill = "#E6EEF7", colour = col["study"], alpha = 0.85) +
     geom_sf(data = L(tiles[hit], "a"), fill = NA, colour = "grey40", linewidth = 0.4) +
     geom_sf(data = L(chosen, "a"), fill = NA, colour = col["bufferLine"], linewidth = 1.3) +
-    labb(txt(c(45, 14), c(45, 8), c("the tile\nin panel 2", "grey tiles: outside the\nstudy area, skipped"), "a"), size = 2.8) +
+    labb(txt(c(45, 28), c(45, 8), c("the tile\nin panel 2", "grey tiles: outside the\nstudy area, skipped"), "a"), size = 2.8) +
     coord_sf(xlim = c(0, 120), ylim = c(0, 90), expand = FALSE) +
     labs(title = "1. The grid is split into tiles") +
-    theme_fig() + ttl
+    theme_fig() + tileTitle
   gB <- ggplot() +
     geom_sf(data = L(area5, "b"), fill = col["lbArea"], colour = NA, alpha = 0.3) +
     geom_sf(data = L(inter(area5, chosen), "b"), fill = col["lbArea"], colour = NA, alpha = 0.9) +
@@ -223,13 +260,19 @@ make_readme_figures <- function(moduleDir) {
     geom_sf(data = L(str5, "b"), colour = col["stream"], linewidth = 0.9) +
     labb(txt(c(22, 45), c(28, 27), c("stream starts\noutside the tile", "tile: 6 x 6 cells"), "b"), size = 2.7) +
     coord_sf(xlim = c(14, 66), ylim = c(24, 76), expand = FALSE) +
-    labs(title = "2. One tile: features just outside it still count") +
-    theme_fig() + ttl
-  png(file.path(out, "fig_tiles.png"), width = 10, height = 4, units = "in", res = 130, bg = "white")
+    labs(title = "2. Features just outside the tile still count") +
+    theme_fig() + tileTitle
+  png(file.path(out, "fig_tiles.png"), width = 7, height = 3.8, units = "in", res = 101.15, bg = "white")
+  tilePlots <- lapply(list(gA, gB), ggplotGrob)
+  commonHeights <- grid::unit.pmax(tilePlots[[1]]$heights, tilePlots[[2]]$heights)
+  for (i in seq_along(tilePlots)) tilePlots[[i]]$heights <- commonHeights
   grid::grid.newpage()
   grid::pushViewport(grid::viewport(layout = grid::grid.layout(1, 2)))
-  print(gA, vp = grid::viewport(layout.pos.row = 1, layout.pos.col = 1))
-  print(gB, vp = grid::viewport(layout.pos.row = 1, layout.pos.col = 2))
+  for (i in seq_along(tilePlots)) {
+    grid::pushViewport(grid::viewport(layout.pos.row = 1, layout.pos.col = i))
+    grid::grid.draw(tilePlots[[i]])
+    grid::popViewport()
+  }
   dev.off()
   g5 <- list(gA, gB)
 
@@ -285,14 +328,15 @@ make_readme_figures <- function(moduleDir) {
     labb(txt(88, 60, "dropped", p6[4]), size = 2.6, colour = "grey35") +
     facet_wrap(vars(panel), nrow = 1) +
     coord_sf(xlim = c(-8, 108), ylim = c(-8, 82), expand = FALSE) +
-    theme_fig()
-  save(g6, "fig_tile_steps.png", 12, 3.5)
+    theme_fig() +
+    theme(strip.text = element_text(size = title_size * 1.35))
+  save(g6, "fig_tile_steps.png", 10, 3)
 
   # =============================================================================
   # 7. Cells at the study-area edge
   # =============================================================================
-  study7 <- st_sfc(poly(rbind(c(0, 0), c(100, 0), c(100, 40), c(60, 80), c(0, 80))))
-  grid7 <- st_make_grid(st_bbox(c(xmin = 0, ymin = 0, xmax = 100, ymax = 80)), cellsize = 20)
+  study7 <- st_sfc(poly(rbind(c(0, 20), c(100, 20), c(100, 40), c(60, 80), c(0, 80))))
+  grid7 <- st_make_grid(st_bbox(c(xmin = 0, ymin = 20, xmax = 100, ymax = 80)), cellsize = 20)
   lake7 <- st_sfc(circ(78, 44, 7))
   str7 <- st_sfc(st_linestring(rbind(c(8, 70), c(30, 62), c(50, 66), c(70, 52))))
   area7 <- st_union(c(lake7, buf(lake7, 5), buf(str7, 5)))
@@ -314,10 +358,10 @@ make_readme_figures <- function(moduleDir) {
     geom_sf(data = L(lake7, "x"), fill = col["lake"], colour = col["lakeLine"]) +
     geom_sf(data = L(str7, "x"), colour = col["stream"], linewidth = 0.8) +
     labb(txt(c7[, 1] - 5, c7[, 2] - 7, ifelse(is.na(val7), "NA", ifelse(val7 > 0, sprintf("%.2f", val7), "0")), "x"), size = 3) +
-    coord_sf(xlim = c(0, 100), ylim = c(0, 80), expand = FALSE) +
+    coord_sf(xlim = c(0, 100), ylim = c(20, 80), expand = FALSE) +
     theme_fig() +
     theme(strip.text = element_blank())
-  save(g7, "fig_study_edge.png", 6, 4.8)
+  save(g7, "fig_study_edge.png", 4.5, 2.7)
 
-  invisible(list(pieces = data.frame(area = pa, pick = pick), shared = shared, fractions = frac, edge = val7))
+  invisible(list(pieces = fringe4$pieces, shared = fringe4$shared, fractions = frac, edge = val7))
 }
