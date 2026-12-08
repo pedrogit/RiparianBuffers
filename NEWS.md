@@ -57,8 +57,8 @@
   the same way. Existing source caches under the old names are not reused. Scripts
   that pass the old parameter names must be updated.
 - **Breaking: only `Riparian` is output.** Prepared copies of
-  `Jurisdiction`, `riparianBufferPolicy`, `Hydrology_streams` and
-  `Hydrology_lakes` are no longer created. No module in this repository used
+  `jurisdiction`, `riparianBufferPolicy`, `hydrologyStreams` and
+  `hydrologyLakes` are no longer created. No module in this repository used
   them, and they kept every prepared stream and lake in the `simList`
   after `init`. Prepared data stay local; common inputs are never modified.
 
@@ -76,7 +76,7 @@
 ## 0.1.0
 
 - Initial isolated module. It writes `Riparian` and uses the common read-only
-  `PlanningGrid` when supplied.
+  `targetRasterGrid` when supplied.
 - Replaced the original fine-raster approximation with projected vector
   buffers and exact polygon--grid-cell intersections.
 - Added policy assignment by the jurisdiction the buffer lands in, cross-border
