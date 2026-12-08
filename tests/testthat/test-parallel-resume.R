@@ -216,6 +216,7 @@ testthat::test_that("saved tiles are discarded when the inputs change", {
       policy = p$policy,
       maxWidth = 20,
       setLakeInteriorTo1 = TRUE,
+      clipStudyAreaToJurisdiction = FALSE,
       studyArea = p$studyArea,
       jurisdiction = p$jurisdiction,
       streams = p$streams,
@@ -234,6 +235,10 @@ testthat::test_that("saved tiles are discarded when the inputs change", {
   testthat::expect_length(list.files(dir, "^tile_"), 0L)
   saveTileProgress(dir, 3L, matrix(1))
   changed$setLakeInteriorTo1 <- FALSE
+  testthat::expect_length(suppressMessages(openTileProgress(dir, changed)), 0L)
+  testthat::expect_length(list.files(dir, "^tile_"), 0L)
+  saveTileProgress(dir, 3L, matrix(1))
+  changed$clipStudyAreaToJurisdiction <- TRUE
   testthat::expect_length(suppressMessages(openTileProgress(dir, changed)), 0L)
   testthat::expect_length(list.files(dir, "^tile_"), 0L)
 })

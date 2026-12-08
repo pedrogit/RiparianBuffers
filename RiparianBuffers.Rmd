@@ -9,6 +9,12 @@ This module creates `sim$Riparian$riparianFraction`, an exact projected
 vector-intersection coverage raster on the supplied target raster grid (`targetRasterGrid`). It is a
 separate result from `sim$Riparian` and never changes the original module.
 
+`clipStudyAreaToJurisdiction = FALSE` by default uses the supplied study area.
+With `TRUE`, the module's effective study area is its intersection with the
+union of the original validated jurisdictions. An intersection without positive
+area is an error. The input `studyArea` and `targetRasterGrid` remain unchanged, and
+the output retains the original grid.
+
 # Meaning of the fraction
 
 > By default (`setLakeInteriorTo1 = TRUE`), mapped lake interiors are included
@@ -27,6 +33,10 @@ land plus 5 ha lake water in a 100 ha cell is $0.15$ by default, or $0.10$ with
 `setLakeInteriorTo1 = FALSE`; neither is land-normalized. Stream centrelines
 provide buffers but not explicit river-water polygons.
 
+In clip mode, cells outside the effective study area are `NA`; partial cells use
+the full-cell denominator. Uncovered land and water are removed, including lake
+water when `setLakeInteriorTo1 = TRUE`.
+
 ```text
 stream and lake buffers ────┐
                             ├─ include or remove lake interiors ── cell intersection
@@ -37,8 +47,9 @@ mapped lake interior ───────┘
 
 Buffers use the width of the jurisdiction they land in, including for a
 feature on the other side of a boundary, and are then clipped to that receiving
-jurisdiction. When included, lake interiors are independent of policy and
-jurisdiction coverage. `ORD_STRA >= 4` is a large stream and `Lake_area >= 1` km² is a large
+jurisdiction. When included, lake interiors are independent of policy, but are
+restricted to the effective study area: default mode includes uncovered water,
+whereas clip mode removes it. `ORD_STRA >= 4` is a large stream and `Lake_area >= 1` km² is a large
 lake. The bundled six-province/default table is an analytical assumption, not
 legal advice. Unmatched jurisdictions are recorded as default-policy fallback.
 
@@ -61,9 +72,18 @@ obtained independently from HydroRIVERS North America and HydroLAKES global.
 Internet and substantial cache storage are required for that route.
 
 The logical module parameter `setLakeInteriorTo1` defaults to `TRUE`.
+`clipStudyAreaToJurisdiction` is one non-missing logical, default `FALSE`. In
+clip mode, overlap checks remain, but fringe assignment and gap filling are
+bypassed. `fringeMaxArea_km2` is ignored for assignment in this mode but still
+validated as one finite nonnegative number. Bypassing these steps may speed up
+preparation; the speedup has not been benchmarked.
 The output list includes policy, source/projection metadata, geometry-repair
-and fallback diagnostics, and `lakeInteriorsExcluded = !setLakeInteriorTo1`. It intentionally
+and fallback diagnostics, `clipStudyAreaToJurisdiction`, `studyAreaConvention`,
+and `lakeInteriorsExcluded = !setLakeInteriorTo1`. It intentionally
 has no original-module `raster_m` field.
+
+The resume fingerprint explicitly includes `clipStudyAreaToJurisdiction`, so
+changing the flag invalidates saved tiles. Vector export disables resume.
 
 # Vector export
 
@@ -87,6 +107,7 @@ sim <- SpaDES.core::simInit(
                  hydrologyLakes = hydrologyLakes),
   params = list(RiparianBuffers = list(
     tileCells = 128L, setLakeInteriorTo1 = FALSE,
+    clipStudyAreaToJurisdiction = TRUE,
     exportVectorBuffer = TRUE)))
 sim <- SpaDES.core::spades(sim)
 fraction <- sim$Riparian$riparianFraction

@@ -96,8 +96,16 @@ fractionalCoverage <- function(
   exportVector = FALSE,
   workers = 1L,
   resume = TRUE,
-  setLakeInteriorTo1 = TRUE
+  setLakeInteriorTo1 = TRUE,
+  clipStudyAreaToJurisdiction = FALSE
 ) {
+  if (
+    !is.logical(clipStudyAreaToJurisdiction) ||
+      length(clipStudyAreaToJurisdiction) != 1L ||
+      is.na(clipStudyAreaToJurisdiction)
+  ) {
+    stop("clipStudyAreaToJurisdiction must be one non-missing logical value.")
+  }
   # Validate the tile dimension before using it as a sequence increment or size.
   if (
     length(tileCells) != 1L ||
@@ -269,7 +277,8 @@ fractionalCoverage <- function(
     dim = c(nr, nc),
     crs = terra::crs(targetRasterGrid),
     exportVector = exportVector,
-    setLakeInteriorTo1 = setLakeInteriorTo1
+    setLakeInteriorTo1 = setLakeInteriorTo1,
+    clipStudyAreaToJurisdiction = clipStudyAreaToJurisdiction
   )
   tileFunctions <- list(
     processTile,

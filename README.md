@@ -7,6 +7,11 @@ The answer is a single-layer raster,
 `sim$Riparian$riparianFraction`, with the same cells as the input
 target raster grid (`targetRasterGrid`). The module only reads its inputs and never changes them.
 
+By default the supplied study area is used. Set the
+`clipStudyAreaToJurisdiction` parameter to `TRUE` to restrict the module's effective study
+area to its intersection with the union of the original validated jurisdictions.
+This changes the area reported, not the input `studyArea` or `targetRasterGrid`.
+
 ## Contents
 
 1. [Simple terms](#simple-terms)
@@ -116,6 +121,7 @@ A jurisdiction with no row uses the `default` row. Each such case is reported in
 | Parameter | Default | Meaning |
 |---|---|---|
 | `setLakeInteriorTo1` | `TRUE` | Logical. Include lake interiors in the union when `TRUE`; when `FALSE`, remove all mapped lake interiors from the combined buffers, retaining exterior shoreline buffers. |
+| `clipStudyAreaToJurisdiction` | `FALSE` | Must be either `TRUE` or `FALSE`. If `TRUE`, use the intersection of the study area and the union of original validated jurisdictions; bypass fringe assignment and gap filling. No positive-area intersection is an error. |
 | `tileCells` | `128` | Cells per tile side. Larger tiles need more memory. |
 | `fringeMaxArea_km2` | `50` | Uncovered land pieces smaller than this take a neighbouring jurisdiction's policy; a larger one stops the run. `0` turns the step off and keeps a strict check. |
 | `exportVectorBuffer` | `FALSE` | `TRUE` also writes the lake-and-buffer area as a GeoPackage (`riparian_buffers.gpkg`); the raster is unchanged. Turns `resume` off, because the tile areas are not saved. |

@@ -29,6 +29,14 @@ defineModule(
     # Processing controls affect tile size and export, not jurisdiction policy widths.
     parameters = bindrows(
       defineParameter(
+        "clipStudyAreaToJurisdiction",
+        "logical",
+        FALSE,
+        NA,
+        NA,
+        "Intersect a local study-area copy with jurisdiction coverage and skip fringe assignment. Removes uncovered land and water; preserves the supplied study area and reference grid."
+      ),
+      defineParameter(
         "setLakeInteriorTo1",
         "logical",
         TRUE,

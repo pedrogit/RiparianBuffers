@@ -60,6 +60,10 @@ riparianBuffersInit <- function(sim) {
     stop("exportVectorBuffer must be one non-missing logical value.")
   }
   lakeInterior <- params$setLakeInteriorTo1
+  clipStudy <- params$clipStudyAreaToJurisdiction
+  if (!is.logical(clipStudy) || length(clipStudy) != 1L || is.na(clipStudy)) {
+    stop("clipStudyAreaToJurisdiction must be one non-missing logical value.")
+  }
   if (
     !is.logical(lakeInterior) ||
       length(lakeInterior) != 1L ||
@@ -129,7 +133,8 @@ riparianBuffersInit <- function(sim) {
     fringeMaxArea_km2 = fringeMax,
     workers = workers,
     workDir = scratch,
-    jurisdictionMargin_m = margin
+    jurisdictionMargin_m = margin,
+    clipStudyAreaToJurisdiction = clipStudy
   )
   # Create the output folders only after the inputs have been checked.
   dir.create(output, recursive = TRUE, showWarnings = FALSE)
@@ -148,7 +153,8 @@ riparianBuffersInit <- function(sim) {
     exportVector = export,
     workers = workers,
     resume = resume,
-    setLakeInteriorTo1 = lakeInterior
+    setLakeInteriorTo1 = lakeInterior,
+    clipStudyAreaToJurisdiction = clipStudy
   )
   # Prepared copies of the inputs stay local; common input objects are unchanged.
   # Attach scientific conventions and provenance to the raster and export paths.
@@ -164,11 +170,21 @@ riparianBuffersInit <- function(sim) {
         } else {
           "Buffers using the width of the jurisdiction they land in, with all mapped lake interiors removed,"
         },
-        "clipped to studyArea, divided by FULL grid-cell area including water; outside cells NA.",
+        if (clipStudy) {
+          "clipped to studyArea intersected with jurisdiction coverage, divided by FULL grid-cell area including water; outside cells NA."
+        } else {
+          "clipped to studyArea, divided by FULL grid-cell area including water; outside cells NA."
+        },
         "This is polygon coverage, not a classification of harvestable land."
       ),
       lakeInteriorsExcluded = !lakeInterior,
       setLakeInteriorTo1 = lakeInterior,
+      clipStudyAreaToJurisdiction = clipStudy,
+      studyAreaConvention = if (clipStudy) {
+        "Working copy of studyArea intersected with jurisdiction coverage; uncovered land and water removed; fringe assignment skipped"
+      } else {
+        "Supplied studyArea retained; non-lake jurisdiction gaps checked or assigned under fringeMaxArea_km2"
+      },
       borderRule = "Width of the jurisdiction the buffer lands in; streams and lakes across borders are included through a margin as wide as the widest buffer",
       streamConvention = "Stream centrelines do not define explicit river water-surface polygons",
       sourceCRS = prepared$sourceCRS,

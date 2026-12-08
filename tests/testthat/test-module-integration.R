@@ -154,6 +154,66 @@ testthat::test_that("standalone default grid is 240 m and supplied 1000 m grid w
   testthat::expect_equal(terra::res(sim$targetRasterGrid), c(1000, 1000))
 })
 
+testthat::test_that("study clipping is passed through SpaDES without changing shared inputs", {
+  objects <- sol_sim_objects()
+  objects$jurisdiction <- sol_rect(0, 150, 0, 400)
+  objects$jurisdiction$jurisdiction_code <- "ON"
+  before <- lapply(objects, sol_signature)
+  root <- sol_dir("clipped_sim")
+  paths <- list(
+    modulePath = dirname(sol_module),
+    inputPath = file.path(root, "input"),
+    outputPath = file.path(root, "output"),
+    cachePath = file.path(root, "cache"),
+    scratchPath = file.path(root, "scratch")
+  )
+  for (path in paths) {
+    dir.create(path, recursive = TRUE, showWarnings = FALSE)
+  }
+  sim <- SpaDES.core::simInit(
+    times = list(start = 1, end = 1),
+    modules = "RiparianBuffers",
+    objects = objects,
+    paths = paths,
+    params = list(
+      RiparianBuffers = list(
+        clipStudyAreaToJurisdiction = TRUE,
+        workers = 1L,
+        tileCells = 1L
+      )
+    )
+  )
+  sim <- SpaDES.core::spades(sim, debug = FALSE)
+  testthat::expect_identical(sim$Riparian$clipStudyAreaToJurisdiction, TRUE)
+  testthat::expect_match(
+    sim$Riparian$studyAreaConvention,
+    "fringe assignment skipped"
+  )
+  testthat::expect_match(
+    sim$Riparian$coverageConvention,
+    "intersected with jurisdiction"
+  )
+  testthat::expect_null(sim$Riparian$fringeAssigned)
+  testthat::expect_identical(
+    is.na(sol_vals(sim$Riparian$riparianFraction)),
+    c(FALSE, TRUE, FALSE, TRUE)
+  )
+  for (name in names(objects)) {
+    testthat::expect_identical(sol_signature(sim[[name]]), before[[name]])
+  }
+  sim <- SpaDES.core::simInit(
+    times = list(start = 1, end = 1),
+    modules = "RiparianBuffers",
+    objects = objects,
+    paths = paths,
+    params = list(RiparianBuffers = list(clipStudyAreaToJurisdiction = NA))
+  )
+  sol_error(
+    SpaDES.core::spades(sim, debug = FALSE),
+    "clipStudyAreaToJurisdiction"
+  )
+})
+
 testthat::test_that("module parameters default as documented and invalid values are rejected", {
   mkpaths <- function() {
     list(
@@ -176,6 +236,7 @@ testthat::test_that("module parameters default as documented and invalid values 
   testthat::expect_true(p$resume)
   testthat::expect_false(p$exportVectorBuffer)
   testthat::expect_identical(p$setLakeInteriorTo1, TRUE)
+  testthat::expect_identical(p$clipStudyAreaToJurisdiction, FALSE)
   excluded <- SpaDES.core::simInit(
     times = list(start = 1, end = 1),
     modules = "RiparianBuffers",

@@ -133,6 +133,7 @@ tileFingerprint <- function(ctx, tileCells, functions) {
     policy = ctx$policy,
     maxWidth = ctx$maxWidth,
     setLakeInteriorTo1 = ctx$setLakeInteriorTo1,
+    clipStudyAreaToJurisdiction = ctx$clipStudyAreaToJurisdiction,
     layers = lapply(
       ctx[c("studyArea", "jurisdiction", "streams", "lakes")],
       layerSignature

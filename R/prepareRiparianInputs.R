@@ -340,8 +340,16 @@ prepareRiparianInputs <- function(
   fringeMaxArea_km2 = 0,
   workers = 1L,
   workDir = tempdir(),
-  jurisdictionMargin_m = 1e5
+  jurisdictionMargin_m = 1e5,
+  clipStudyAreaToJurisdiction = FALSE
 ) {
+  if (
+    !is.logical(clipStudyAreaToJurisdiction) ||
+      length(clipStudyAreaToJurisdiction) != 1L ||
+      is.na(clipStudyAreaToJurisdiction)
+  ) {
+    stop("clipStudyAreaToJurisdiction must be one non-missing logical value.")
+  }
   # Capture original CRS declarations for diagnostics before inputs are copied,
   # repaired, or projected to the targetRasterGrid working CRS.
   sourceCRS <- list(
@@ -471,9 +479,20 @@ prepareRiparianInputs <- function(
   # assignment: checking the original provinces is fast, whereas re-checking
   # after appending tens of thousands of disjoint fringe pieces re-dissolves
   # every piece.
+  if (clipStudyAreaToJurisdiction && !nrow(resolved$jurisdiction)) {
+    stop("clipStudyAreaToJurisdiction leaves no positive-area intersection with jurisdictions.")
+  }
   validateJurisdictionOverlap(resolved$jurisdiction, study, area, l)
   assigned <- list(jurisdiction = resolved$jurisdiction, fringe = NULL)
-  if (nrow(resolved$jurisdiction)) {
+  if (clipStudyAreaToJurisdiction) {
+    # Check overlaps before dissolving jurisdictions so clipping cannot hide them.
+    # Keep the original margins: features outside the clipped area may reach it.
+    area <- intersectPolygons(study, unionPolygons(list(resolved$jurisdiction)))
+    if (is.null(area) || sum(terra::expanse(area, transform = FALSE)) <= 0) {
+      stop("clipStudyAreaToJurisdiction leaves no positive-area intersection with jurisdictions.")
+    }
+    area <- validateVector(area, "clipped studyArea", "polygons")$vector
+  } else if (nrow(resolved$jurisdiction)) {
     # Small uncovered fringes (shoreline or boundary mismatch) receive their
     # neighbour's policy; any piece at or above fringeMaxArea_km2 stops here.
     assigned <- assignFringeToNeighbour(
@@ -519,6 +538,7 @@ prepareRiparianInputs <- function(
     marginWidth_m = marginWidth,
     marginExtent = as.vector(terra::ext(marginBox)),
     policySource = policySource,
-    fringeAssigned = assigned$fringe
+    fringeAssigned = assigned$fringe,
+    clipStudyAreaToJurisdiction = clipStudyAreaToJurisdiction
   )
 }
