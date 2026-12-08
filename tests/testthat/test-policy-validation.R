@@ -22,7 +22,7 @@ testthat::test_that("policy names, all province mappings and fallback are explic
   before <- sol_signature(j)
   r <- resolveRiparianPolicy(p, terra::deepcopy(j))
   testthat::expect_identical(
-    r$Jurisdiction$jurisdiction_code,
+    r$jurisdiction$jurisdiction_code,
     c("ON", "QC", "NB", "NS", "PE", "NL", "MAINE", "UNKNOWN")
   )
   testthat::expect_equal(r$diagnostics$requested_code, c("MAINE", "UNKNOWN"))
@@ -43,11 +43,11 @@ testthat::test_that("invalid policies and jurisdiction keys stop before geometry
     transform(f$policy, jurisdiction = "")
   )
   for (p in invalid) {
-    sol_error(resolveRiparianPolicy(p, f$Jurisdiction), "[Pp]olicy")
+    sol_error(resolveRiparianPolicy(p, f$jurisdiction), "[Pp]olicy")
   }
   sol_error(resolveRiparianPolicy(f$policy, f$studyArea), "requires")
-  f$Jurisdiction$jurisdiction_code <- NA_character_
-  sol_error(resolveRiparianPolicy(f$policy, f$Jurisdiction), "missing")
+  f$jurisdiction$jurisdiction_code <- NA_character_
+  sol_error(resolveRiparianPolicy(f$policy, f$jurisdiction), "missing")
 })
 
 testthat::test_that("classification thresholds and malformed attributes are validated", {
@@ -65,19 +65,19 @@ testthat::test_that("classification thresholds and malformed attributes are vali
   for (bad in list(NA_real_, -1, Inf, "4")) {
     x <- terra::deepcopy(s)
     x$ORD_STRA <- rep(bad, 2)
-    sol_error(classifyHydrology(x, "streams"), "finite")
+    sol_error(classifyHydrology(x, "streams"), "hydrologyStreams.*finite")
   }
-  sol_error(classifyHydrology(s[, 0], "streams"), "requires")
-  sol_error(classifyHydrology(l[, 0], "lakes"), "requires")
+  sol_error(classifyHydrology(s[, 0], "streams"), "hydrologyStreams requires")
+  sol_error(classifyHydrology(l[, 0], "lakes"), "hydrologyLakes requires")
   s$hydro_class <- rep("large_stream", 2)
-  sol_error(classifyHydrology(s, "streams"), "conflicts")
+  sol_error(classifyHydrology(s, "streams"), "hydrologyStreams.*conflicts")
   s <- s[, "hydro_class"]
   testthat::expect_equal(
     classifyHydrology(s, "streams")$hydro_class,
     rep("large_stream", 2)
   )
   s$hydro_class <- c("invalid", NA_character_)
-  sol_error(classifyHydrology(s, "streams"), "requires")
+  sol_error(classifyHydrology(s, "streams"), "hydrologyStreams requires")
 })
 
 testthat::test_that("CRS, grid geometry, repair and jurisdiction coverage are checked", {
@@ -96,7 +96,7 @@ testthat::test_that("CRS, grid geometry, repair and jurisdiction coverage are ch
   sol_error(validateVector(f$streams, "area", "polygons"), "polygons")
   sol_error(validateVector(1, "area", "polygons"), "SpatVector")
   sol_error(
-    validatePlanningGrid(c(f$PlanningGrid, f$PlanningGrid), f$studyArea),
+    validateTargetRasterGrid(c(f$targetRasterGrid, f$targetRasterGrid), f$studyArea),
     "single-layer"
   )
   small <- terra::rast(
@@ -108,9 +108,9 @@ testthat::test_that("CRS, grid geometry, repair and jurisdiction coverage are ch
     ncols = 1,
     crs = "EPSG:5070"
   )
-  sol_error(validatePlanningGrid(small, f$studyArea), "extent")
-  other <- terra::project(f$PlanningGrid, "EPSG:32618")
-  sol_error(validatePlanningGrid(other, f$studyArea), "share")
+  sol_error(validateTargetRasterGrid(small, f$studyArea), "extent")
+  other <- terra::project(f$targetRasterGrid, "EPSG:32618")
+  sol_error(validateTargetRasterGrid(other, f$studyArea), "share")
   gap <- sol_rect(0, 40)
   sol_error(
     validateJurisdictionCoverage(gap, f$studyArea, f$lakes),
@@ -188,12 +188,12 @@ testthat::test_that("small uncovered fringes take the neighbour policy; large on
   testthat::expect_equal(out$fringe$area_km2, 0.004, tolerance = 1e-9)
   testthat::expect_identical(out$fringe$jurisdiction_code, "ON")
   testthat::expect_equal(
-    sum(terra::expanse(out$Jurisdiction, transform = FALSE)),
+    sum(terra::expanse(out$jurisdiction, transform = FALSE)),
     1e4,
     tolerance = 1e-9
   )
   testthat::expect_identical(
-    validateJurisdictionCoverage(out$Jurisdiction, study, noLakes),
+    validateJurisdictionCoverage(out$jurisdiction, study, noLakes),
     TRUE
   )
   # At or above the limit the piece is a genuine hole.
@@ -204,7 +204,7 @@ testthat::test_that("small uncovered fringes take the neighbour policy; large on
   # Zero disables the step and leaves inputs unchanged.
   off <- assignFringeToNeighbour(jur, study, noLakes, maxArea_km2 = 0)
   testthat::expect_null(off$fringe)
-  testthat::expect_equal(nrow(off$Jurisdiction), 1L)
+  testthat::expect_equal(nrow(off$jurisdiction), 1L)
 })
 
 testthat::test_that("fringe goes to the longest shared border or the nearest jurisdiction", {
@@ -280,18 +280,18 @@ testthat::test_that("prepareRiparianInputs checks overlaps before fringe assignm
   ov <- rbind(sol_rect(0, 60), sol_rect(40, 80))
   ov$jurisdiction_code <- c("ON", "QC")
   fOverlap <- f
-  fOverlap$Jurisdiction <- ov
+  fOverlap$jurisdiction <- ov
   sol_error(sol_prepared(fOverlap, fringeMaxArea_km2 = 1), "overlap")
 
   # Small gap is assigned when fringeMaxArea_km2 > 0, yielding clean coverage,
   # and stops when fringeMaxArea_km2 = 0 or the piece meets the limit.
   fGap <- f
-  fGap$Jurisdiction <- sol_rect(0, 60)
-  fGap$Jurisdiction$jurisdiction_code <- "ON"
+  fGap$jurisdiction <- sol_rect(0, 60)
+  fGap$jurisdiction$jurisdiction_code <- "ON"
   prep <- suppressMessages(sol_prepared(fGap, fringeMaxArea_km2 = 0.01))
   testthat::expect_equal(prep$fringeAssigned$pieces, 1L)
   testthat::expect_identical(
-    validateJurisdictionCoverage(prep$Jurisdiction, prep$studyArea, prep$lakes),
+    validateJurisdictionCoverage(prep$jurisdiction, prep$studyArea, prep$lakes),
     TRUE
   )
   sol_error(sol_prepared(fGap, fringeMaxArea_km2 = 0), "uncovered")
@@ -299,7 +299,7 @@ testthat::test_that("prepareRiparianInputs checks overlaps before fringe assignm
 
   # Empty jurisdictions fail on non-lake land and pass when lakes cover everything.
   fEmpty <- f
-  fEmpty$Jurisdiction <- f$Jurisdiction[FALSE, ]
+  fEmpty$jurisdiction <- f$jurisdiction[FALSE, ]
   sol_error(sol_prepared(fEmpty, fringeMaxArea_km2 = 1), "no polygons")
   fEmpty$lakes <- sol_rect(0, 100)
   fEmpty$lakes$Lake_area <- 0.5

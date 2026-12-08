@@ -69,13 +69,13 @@ sol_fixture <- function(width = 20, lake = FALSE) {
   }
   list(
     studyArea = area,
-    PlanningGrid = terra::rast(
+    targetRasterGrid = terra::rast(
       terra::ext(area),
       nrows = 1,
       ncols = 1,
       crs = terra::crs(area)
     ),
-    Jurisdiction = j,
+    jurisdiction = j,
     policy = sol_policy(width),
     streams = sol_line(),
     lakes = l
@@ -99,8 +99,8 @@ sol_run <- function(
     c(
       f[c(
         "studyArea",
-        "PlanningGrid",
-        "Jurisdiction",
+        "targetRasterGrid",
+        "jurisdiction",
         "policy",
         "streams",
         "lakes"

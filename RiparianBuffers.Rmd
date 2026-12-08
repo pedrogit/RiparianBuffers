@@ -6,7 +6,7 @@ output: html_document
 # Purpose
 
 This module creates `sim$Riparian$riparianFraction`, an exact projected
-vector-intersection coverage raster on the supplied target reference raster (`PlanningGrid`). It is a
+vector-intersection coverage raster on the supplied target raster grid (`targetRasterGrid`). It is a
 separate result from `sim$Riparian` and never changes the original module.
 
 # Meaning of the fraction
@@ -42,7 +42,7 @@ jurisdiction coverage. `ORD_STRA >= 4` is a large stream and `Lake_area >= 1` km
 lake. The bundled six-province/default table is an analytical assumption, not
 legal advice. Unmatched jurisdictions are recorded as default-policy fallback.
 
-All widths and areas are planar in the projected metre CRS of the target reference raster (`PlanningGrid`).
+All widths and areas are planar in the projected metre CRS of the target raster grid (`targetRasterGrid`).
 “Exact” denotes polygon--cell intersection within floating-point tolerance,
 not a perfect curve, geodesic area, or a completeness claim about the stream and lake data.
 
@@ -53,10 +53,10 @@ coverage fraction (1 m² per 1000 m cell), recorded as `coverageTolerance`.
 
 # Inputs and outputs
 
-`studyArea` is required. The target reference raster (`PlanningGrid`) is a common, read-only input; absent a
+`studyArea` is required. The target raster grid (`targetRasterGrid`) is a common, read-only input; absent a
 supplied/upstream grid, standalone preparation creates a 240 m fallback. The
-optional unsuffixed inputs are `Jurisdiction`, `riparianBufferPolicy`,
-`Hydrology_streams`, and `Hydrology_lakes`. Missing streams and lakes are
+optional unsuffixed inputs are `jurisdiction`, `riparianBufferPolicy`,
+`hydrologyStreams`, and `hydrologyLakes`. Missing streams and lakes are
 obtained independently from HydroRIVERS North America and HydroLAKES global.
 Internet and substantial cache storage are required for that route.
 
@@ -81,10 +81,10 @@ boundaries, and do not duplicate coverage.
 ```{r, eval=FALSE}
 sim <- SpaDES.core::simInit(
   times = list(start = 1, end = 1), modules = "RiparianBuffers",
-  objects = list(studyArea = studyArea, PlanningGrid = PlanningGrid,
-                 Jurisdiction = Jurisdiction,
-                 Hydrology_streams = Hydrology_streams,
-                 Hydrology_lakes = Hydrology_lakes),
+  objects = list(studyArea = studyArea, targetRasterGrid = targetRasterGrid,
+                 jurisdiction = jurisdiction,
+                 hydrologyStreams = hydrologyStreams,
+                 hydrologyLakes = hydrologyLakes),
   params = list(RiparianBuffers = list(
     tileCells = 128L, setLakeInteriorTo1 = FALSE,
     exportVectorBuffer = TRUE)))
@@ -92,7 +92,7 @@ sim <- SpaDES.core::spades(sim)
 fraction <- sim$Riparian$riparianFraction
 ```
 
-For a joint run, explicitly supply one shared target reference raster (`PlanningGrid`) and select either
+For a joint run, explicitly supply one shared target raster grid (`targetRasterGrid`) and select either
 `Riparian$riparianFraction` or `Riparian$riparianFraction` downstream.
 Landbase's existing load order and input target the original result; adopting
 the new result requires separate explicit integration work.

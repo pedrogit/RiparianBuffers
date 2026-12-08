@@ -36,7 +36,7 @@ processTile <- function(ctx, job) {
         lakeBufferArea <- buildLakeBufferArea(
           tileBox,
           ctx$studyArea,
-          ctx$Jurisdiction,
+          ctx$jurisdiction,
           ctx$policy,
           ctx$streams,
           ctx$lakes,
@@ -134,7 +134,7 @@ tileFingerprint <- function(ctx, tileCells, functions) {
     maxWidth = ctx$maxWidth,
     setLakeInteriorTo1 = ctx$setLakeInteriorTo1,
     layers = lapply(
-      ctx[c("studyArea", "Jurisdiction", "streams", "lakes")],
+      ctx[c("studyArea", "jurisdiction", "streams", "lakes")],
       layerSignature
     ),
     code = codeSignature(functions)

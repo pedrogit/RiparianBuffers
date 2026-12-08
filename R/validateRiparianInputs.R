@@ -8,7 +8,7 @@ validateMetreCRS <- function(x, label) {
   # interpreted in projected Cartesian metres.
   wkt <- terra::crs(x)
   # Reject absent, geographic, and non-projected CRSs; no implicit reprojection
-  # is permitted because the PlanningGrid defines the working projection.
+  # is permitted because the targetRasterGrid defines the working projection.
   if (
     !nzchar(wkt) || terra::is.lonlat(x) || !grepl("PROJCRS\\[|PROJCS\\[", wkt)
   ) {
@@ -121,6 +121,7 @@ classifyHydrology <- function(x, kind) {
   # Select the authoritative source attribute and the two policy classes for
   # streams (order) or lakes (area).
   stream <- identical(kind, "streams")
+  inputName <- if (stream) "hydrologyStreams" else "hydrologyLakes"
   field <- if (stream) "ORD_STRA" else "Lake_area"
   classes <- if (stream) {
     c("small_stream", "large_stream")
@@ -138,8 +139,7 @@ classifyHydrology <- function(x, kind) {
     value <- x[[field]][, 1]
     if (!is.numeric(value) || any(!is.finite(value)) || any(value < 0)) {
       stop(
-        "Hydrology_",
-        kind,
+        inputName,
         "$",
         field,
         " must be finite, nonnegative numeric values (no NA)."
@@ -154,8 +154,7 @@ classifyHydrology <- function(x, kind) {
         (anyNA(x$hydro_class) || any(as.character(x$hydro_class) != cls))
     ) {
       stop(
-        "Hydrology_",
-        kind,
+        inputName,
         "$hydro_class conflicts with ",
         field,
         " classification."
@@ -172,8 +171,7 @@ classifyHydrology <- function(x, kind) {
         any(!as.character(x$hydro_class) %in% classes)
     ) {
       stop(
-        "Hydrology_",
-        kind,
+        inputName,
         " requires valid ",
         field,
         " or hydro_class (",
@@ -190,7 +188,7 @@ classifyHydrology <- function(x, kind) {
 #' `grid` must be a non-empty single-layer raster with positive resolution, a
 #' metre CRS identical to `area`'s, and an extent covering the whole study area
 #' (within a tiny rounding tolerance). Stops otherwise; returns TRUE invisibly.
-validatePlanningGrid <- function(grid, area) {
+validateTargetRasterGrid <- function(grid, area) {
   # The output grid must be a usable single layer with finite, positive cell
   # dimensions before it can define the analysis projection and extent.
   if (
@@ -201,14 +199,14 @@ validatePlanningGrid <- function(grid, area) {
       any(terra::res(grid) <= 0)
   ) {
     stop(
-      "PlanningGrid must be a nonempty single-layer SpatRaster with positive finite resolution."
+      "target raster grid must be a nonempty single-layer SpatRaster with positive finite resolution."
     )
   }
   # Require metre units because all buffer widths are expressed in metres.
-  validateMetreCRS(grid, "PlanningGrid")
+  validateMetreCRS(grid, "targetRasterGrid")
   # The study CRS is the specified working projection; do not silently select another.
   if (!terra::same.crs(grid, area)) {
-    stop("PlanningGrid and studyArea must share their projected metre CRS.")
+    stop("target raster grid and studyArea must share their projected metre CRS.")
   }
   # Compare extents with a resolution-scaled tolerance for floating-point
   # rounding while requiring every study-area edge to lie within the grid.
@@ -221,7 +219,7 @@ validatePlanningGrid <- function(grid, area) {
       e[3] > a[3] + tol ||
       e[4] < a[4] - tol
   ) {
-    stop("PlanningGrid extent must cover the entire studyArea.")
+    stop("target raster grid extent must cover the entire studyArea.")
   }
   invisible(TRUE)
 }
@@ -297,14 +295,14 @@ nonLakeLandArea <- function(studyArea, lakes, tileSize = 128000) {
 #' used by the jurisdiction check and the fringe assignment. The remainder is split
 #' into connected pieces so that lake matching uses a spatial index instead of
 #' testing every lake against one multi-million-vertex polygon.
-uncoveredNonLakeLand <- function(Jurisdiction, study, lakes) {
+uncoveredNonLakeLand <- function(jurisdiction, study, lakes) {
   # Unassigned non-lake land is (study minus jurisdictions) minus lakes. Set
   # difference is order-independent, so removing jurisdictions first gives the
   # same region as the former (study minus lakes) minus jurisdictions, but only
   # this small remainder ever has to meet the lake layer. `study` must already
   # be dissolved. An empty jurisdiction layer leaves the whole study area.
-  uncovered <- if (nrow(Jurisdiction)) {
-    terra::erase(study, terra::aggregate(Jurisdiction))
+  uncovered <- if (nrow(jurisdiction)) {
+    terra::erase(study, terra::aggregate(jurisdiction))
   } else {
     study
   }
@@ -339,11 +337,11 @@ uncoveredNonLakeLand <- function(Jurisdiction, study, lakes) {
 #' a neighbouring jurisdiction (see `assignPiecesToJurisdiction`) and added to
 #' the jurisdiction layer as extra multipart features, one per receiving code,
 #' flagged `fringe_assigned`. Any piece at or above the limit stops the run, as
-#' a real hole. `maxArea_km2 = 0` disables the step. Returns list(Jurisdiction,
+#' a real hole. `maxArea_km2 = 0` disables the step. Returns list(jurisdiction,
 #' timing, fringe), where `fringe` summarises pieces and area per jurisdiction
 #' (NULL when nothing was assigned).
 assignFringeToNeighbour <- function(
-  Jurisdiction,
+  jurisdiction,
   studyArea,
   lakes,
   maxArea_km2,
@@ -359,14 +357,14 @@ assignFringeToNeighbour <- function(
   # sharing the longest border when several touch it, otherwise the nearest).
   # Any piece at or above the limit is treated as a genuine hole and stops the
   # run. maxArea_km2 = 0 disables this step and keeps the strict check.
-  unchanged <- list(Jurisdiction = Jurisdiction, fringe = NULL)
-  if (maxArea_km2 <= 0 || !nrow(Jurisdiction)) {
+  unchanged <- list(jurisdiction = jurisdiction, fringe = NULL)
+  if (maxArea_km2 <= 0 || !nrow(jurisdiction)) {
     return(unchanged)
   }
   if (is.null(study)) {
     study <- terra::aggregate(studyArea)
   }
-  gap <- uncoveredNonLakeLand(Jurisdiction, study, lakes)
+  gap <- uncoveredNonLakeLand(jurisdiction, study, lakes)
   if (!nrow(gap)) {
     return(unchanged)
   }
@@ -378,7 +376,7 @@ assignFringeToNeighbour <- function(
   large <- areas / 1e6 >= maxArea_km2
   if (any(large)) {
     stop(
-      "Jurisdiction polygons leave ",
+      "jurisdiction polygons leave ",
       sum(large),
       " uncovered non-lake land piece(s) of at least ",
       maxArea_km2,
@@ -392,7 +390,7 @@ assignFringeToNeighbour <- function(
   timing <- NULL
   assignment <- assignPiecesToJurisdiction(
     pieces,
-    Jurisdiction,
+    jurisdiction,
     vertexSpacing_m = vertexSpacing_m,
     workers = workers,
     workDir = workDir
@@ -400,14 +398,14 @@ assignFringeToNeighbour <- function(
   chosen <- assignment$row
   timing <- assignment$timing
   ps <- sf::st_geometry(sf::st_as_sf(pieces))
-  code <- as.character(Jurisdiction$jurisdiction_code)[chosen]
+  code <- as.character(jurisdiction$jurisdiction_code)[chosen]
   # One multipart feature per receiving code keeps the lake-and-buffer builder's
   # per-feature loop short even with very many fringe pieces. The pieces come
   # from one disaggregation, so they overlap nowhere and combining them without
   # a dissolve is exact and far cheaper than a union. Each new feature copies
   # the receiving jurisdiction's attributes so the layer stays uniform.
   codes <- sort(unique(code))
-  extra <- Jurisdiction[match(codes, Jurisdiction$jurisdiction_code), ]
+  extra <- jurisdiction[match(codes, jurisdiction$jurisdiction_code), ]
   geometry <- do.call(
     c,
     lapply(codes, function(k) sf::st_combine(ps[code == k]))
@@ -415,7 +413,7 @@ assignFringeToNeighbour <- function(
   extra <- terra::vect(sf::st_sf(
     as.data.frame(extra),
     geometry = geometry,
-    crs = sf::st_crs(terra::crs(Jurisdiction))
+    crs = sf::st_crs(terra::crs(jurisdiction))
   ))
   # Cheap sanity check that combining pieces through sf did not drop or distort area.
   extraArea <- sum(terra::expanse(extra, transform = FALSE))
@@ -429,10 +427,10 @@ assignFringeToNeighbour <- function(
       " m2)."
     )
   }
-  Jurisdiction$fringe_assigned <- FALSE
+  jurisdiction$fringe_assigned <- FALSE
   extra$fringe_assigned <- TRUE
   list(
-    Jurisdiction = rbind(Jurisdiction, extra),
+    jurisdiction = rbind(jurisdiction, extra),
     timing = timing,
     fringe = data.frame(
       jurisdiction_code = codes,
@@ -447,11 +445,11 @@ assignFringeToNeighbour <- function(
 #' Require that jurisdiction polygons do not overlap inside the study area
 #'
 #' Stops when jurisdictions overlap inside `study` (already dissolved), or when
-#' `Jurisdiction` is empty while non-lake land exists. Running this before
+#' `jurisdiction` is empty while non-lake land exists. Running this before
 #' fringe assignment avoids re-dissolving hundreds of thousands of disjoint
 #' fringe polygons afterwards. Returns TRUE invisibly.
 validateJurisdictionOverlap <- function(
-  Jurisdiction,
+  jurisdiction,
   study,
   studyArea,
   lakes,
@@ -462,24 +460,24 @@ validateJurisdictionOverlap <- function(
   area <- function(x) {
     if (is.null(x) || !nrow(x)) 0 else sum(terra::expanse(x, transform = FALSE))
   }
-  if (!nrow(Jurisdiction)) {
+  if (!nrow(jurisdiction)) {
     # An empty jurisdiction layer is acceptable only when no non-lake land
     # remains, such as a study area wholly occupied by lakes. The tiled helper
     # gives the non-lake land area without a region-wide lake dissolve.
     if (nonLakeLandArea(studyArea, lakes) > areaTolerance) {
-      stop("Jurisdiction has no polygons covering study-area non-lake land.")
+      stop("jurisdiction has no polygons covering study-area non-lake land.")
     }
     return(invisible(TRUE))
   }
   # Intersect with the study area before detecting overlaps, since overlaps
   # outside the area cannot affect the current analysis.
-  clipped <- terra::intersect(Jurisdiction, study)
+  clipped <- terra::intersect(jurisdiction, study)
   if (nrow(clipped)) {
     # Dissolving can only reduce summed area; a positive reduction identifies overlap.
     overlap <- area(clipped) - area(terra::aggregate(clipped))
     if (overlap > max(areaTolerance, area(clipped) * 1e-10)) {
       stop(
-        "Jurisdiction polygons overlap within studyArea (",
+        "jurisdiction polygons overlap within studyArea (",
         signif(overlap, 8),
         " m2); resolve overlaps explicitly before running."
       )
@@ -510,7 +508,7 @@ validateJurisdictionGap <- function(
     landArea <- nonLakeLandArea(studyArea, lakes)
     if (gapArea > max(areaTolerance, landArea * 1e-10)) {
       stop(
-        "Jurisdiction polygons leave ",
+        "jurisdiction polygons leave ",
         signif(gapArea, 8),
         " m2 of non-lake study-area land uncovered; supply complete polygon boundaries."
       )
@@ -526,7 +524,7 @@ validateJurisdictionGap <- function(
 #' land area)` square metres. An empty jurisdiction layer is accepted only when
 #' no non-lake land exists. Returns TRUE invisibly.
 validateJurisdictionCoverage <- function(
-  Jurisdiction,
+  jurisdiction,
   studyArea,
   lakes,
   areaTolerance = 1e-6
@@ -535,16 +533,16 @@ validateJurisdictionCoverage <- function(
   # are no longer erased from the study area here (see uncoveredNonLakeLand).
   study <- terra::aggregate(studyArea)
   validateJurisdictionOverlap(
-    Jurisdiction,
+    jurisdiction,
     study,
     studyArea,
     lakes,
     areaTolerance = areaTolerance
   )
-  if (!nrow(Jurisdiction)) {
+  if (!nrow(jurisdiction)) {
     return(invisible(TRUE))
   }
-  gap <- uncoveredNonLakeLand(Jurisdiction, study, lakes)
+  gap <- uncoveredNonLakeLand(jurisdiction, study, lakes)
   validateJurisdictionGap(
     gap,
     studyArea,

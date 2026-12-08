@@ -8,7 +8,7 @@ testthat::test_that("four missing/supplied hydrology combinations prepare only m
       dataset,
       streams = f$streams,
       lakes = f$lakes,
-      jurisdiction = f$Jurisdiction
+      jurisdiction = f$jurisdiction
     )
     path <- file.path(rawDir, source$shape)
     terra::writeVector(x, path)
@@ -44,14 +44,14 @@ testthat::test_that("four missing/supplied hydrology combinations prepare only m
       )
     }
   }
-  f$Jurisdiction <- NULL
+  f$jurisdiction <- NULL
   calls <- character()
   p <- sol_prepared(f, obtainSource = function(dataset, cacheDir, reuseDir) {
     calls <<- c(calls, dataset)
     raw[[dataset]]
   })
   testthat::expect_identical(calls, "jurisdiction")
-  testthat::expect_equal(p$Jurisdiction$jurisdiction_code, "ON")
+  testthat::expect_equal(p$jurisdiction$jurisdiction_code, "ON")
 })
 
 testthat::test_that("valid empty inputs do not download and invalid inputs do not silently fall back", {

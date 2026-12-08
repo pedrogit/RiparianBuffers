@@ -1,6 +1,6 @@
 #' SpaDES `init` event: build the riparian coverage raster once
 #'
-#' Checks that `studyArea` and `PlanningGrid` exist, refuses to continue if an
+#' Checks that `studyArea` and `targetRasterGrid` exist, refuses to continue if an
 #' optional input was promised by another module but is missing, and validates
 #' this module's parameters, including the logical `setLakeInteriorTo1`.
 #' Then runs `prepareRiparianInputs` and `fractionalCoverage` and stores the
@@ -12,7 +12,7 @@
 #' remains the denominator in both modes.
 riparianBuffersInit <- function(sim) {
   # Require spatial context before preparing any optional data or writing outputs.
-  required <- c("studyArea", "PlanningGrid")
+  required <- c("studyArea", "targetRasterGrid")
   for (name in required) {
     if (is.null(sim[[name]])) {
       stop(
@@ -24,10 +24,10 @@ riparianBuffersInit <- function(sim) {
   }
   # An upstream promise must be fulfilled; downloading a competing fallback is unsafe.
   optional <- c(
-    "Jurisdiction",
+    "jurisdiction",
     "riparianBufferPolicy",
-    "Hydrology_streams",
-    "Hydrology_lakes"
+    "hydrologyStreams",
+    "hydrologyLakes"
   )
   for (name in optional) {
     if (is.null(sim[[name]]) && SpaDES.core::suppliedElsewhere(name, sim)) {
@@ -118,11 +118,11 @@ riparianBuffersInit <- function(sim) {
   # Validate supplied inputs, obtain missing sources, and select whole streams and lakes within the margin.
   prepared <- prepareRiparianInputs(
     studyArea = sim$studyArea,
-    PlanningGrid = sim$PlanningGrid,
-    Jurisdiction = sim$Jurisdiction,
+    targetRasterGrid = sim$targetRasterGrid,
+    jurisdiction = sim$jurisdiction,
     policy = sim$riparianBufferPolicy,
-    streams = sim$Hydrology_streams,
-    lakes = sim$Hydrology_lakes,
+    streams = sim$hydrologyStreams,
+    lakes = sim$hydrologyLakes,
     cacheDir = cache,
     moduleDir = moduleDir,
     reuseDir = input,
@@ -137,8 +137,8 @@ riparianBuffersInit <- function(sim) {
   # Build and merge the lake-and-buffer areas, then calculate the tiled cell coverage.
   result <- fractionalCoverage(
     studyArea = prepared$studyArea,
-    PlanningGrid = prepared$PlanningGrid,
-    Jurisdiction = prepared$Jurisdiction,
+    targetRasterGrid = prepared$targetRasterGrid,
+    jurisdiction = prepared$jurisdiction,
     policy = prepared$policy,
     streams = prepared$streams,
     lakes = prepared$lakes,

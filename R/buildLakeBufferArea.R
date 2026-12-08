@@ -146,7 +146,7 @@ subtractLakeInteriors <- function(area, water, depth = 0L) {
 #' Build the lake-and-buffer area of one tile
 #'
 #' tileBox is a grid-aligned polygon. Inputs have the same projected metre CRS.
-#' Jurisdiction has jurisdiction_code; policy has jurisdiction and the four
+#' jurisdiction has jurisdiction_code; policy has jurisdiction and the four
 #' hydro_class columns. Empty classes are valid. Preparation resolves fallbacks.
 #' Buffers use GEOS polygonal circular arcs (30 segments per quadrant), not a
 #' distance raster. "Exact" coverage refers to the resulting vector polygons.
@@ -161,7 +161,7 @@ subtractLakeInteriors <- function(area, water, depth = 0L) {
 buildLakeBufferArea <- function(
   tileBox,
   studyArea,
-  Jurisdiction,
+  jurisdiction,
   policy,
   streams,
   lakes,
@@ -185,7 +185,7 @@ buildLakeBufferArea <- function(
   if (is.null(tileInStudy)) {
     return(NULL)
   }
-  receiving <- selectIntersecting(Jurisdiction, tileInStudy)
+  receiving <- selectIntersecting(jurisdiction, tileInStudy)
   # These names pair policy columns with the corresponding stream and lake classes.
   widths <- c("small_stream", "large_stream", "small_lake", "large_lake")
   # A bounding-box margin selects whole features. Buffering later uses a trimmed copy

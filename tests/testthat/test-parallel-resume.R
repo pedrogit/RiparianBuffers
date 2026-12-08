@@ -1,9 +1,9 @@
 sol_multi_fixture <- function() {
   f <- sol_fixture(20, lake = TRUE)
   f$studyArea <- sol_rect(0, 150, 0, 100)
-  f$Jurisdiction <- terra::deepcopy(f$studyArea)
-  f$Jurisdiction$jurisdiction_code <- "ON"
-  f$PlanningGrid <- terra::rast(
+  f$jurisdiction <- terra::deepcopy(f$studyArea)
+  f$jurisdiction$jurisdiction_code <- "ON"
+  f$targetRasterGrid <- terra::rast(
     xmin = 0,
     xmax = 300,
     ymin = 0,
@@ -29,8 +29,8 @@ sol_run_with <- function(p, ..., scratch = sol_dir("stage")) {
     c(
       p[c(
         "studyArea",
-        "PlanningGrid",
-        "Jurisdiction",
+        "targetRasterGrid",
+        "jurisdiction",
         "policy",
         "streams",
         "lakes"
@@ -117,7 +117,7 @@ testthat::test_that("lake exclusion agrees across tiles, workers and vector expo
   shape <- terra::vect(many$vectorBufferFile)
   valid <- !is.na(sol_vals(many$riparianFraction))
   testthat::expect_equal(
-    exactTileFractions(p$PlanningGrid, shape)[valid],
+    exactTileFractions(p$targetRasterGrid, shape)[valid],
     sol_vals(many$riparianFraction)[valid],
     tolerance = 1e-12
   )
@@ -217,7 +217,7 @@ testthat::test_that("saved tiles are discarded when the inputs change", {
       maxWidth = 20,
       setLakeInteriorTo1 = TRUE,
       studyArea = p$studyArea,
-      Jurisdiction = p$Jurisdiction,
+      jurisdiction = p$jurisdiction,
       streams = p$streams,
       lakes = p$lakes
     ),

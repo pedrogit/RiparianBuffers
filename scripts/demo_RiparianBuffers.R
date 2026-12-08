@@ -125,11 +125,11 @@ demo_RiparianBuffers <- function(
     paths = paths,
     objects = list(
       studyArea = study_area,
-      PlanningGrid = grid,
-      Jurisdiction = jurisdiction,
+      targetRasterGrid = grid,
+      jurisdiction = jurisdiction,
       riparianBufferPolicy = policy,
-      Hydrology_streams = streams,
-      Hydrology_lakes = lakes
+      hydrologyStreams = streams,
+      hydrologyLakes = lakes
     ),
     params = list(
       RiparianBuffers = list(

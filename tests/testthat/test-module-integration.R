@@ -1,11 +1,11 @@
 sol_sim_objects <- function() {
   f <- sol_fixture(20, lake = TRUE)
   f$studyArea <- sol_rect(0, 400, 0, 400)
-  f$Jurisdiction <- terra::deepcopy(f$studyArea)
-  f$Jurisdiction$jurisdiction_code <- "ON"
-  f$Jurisdiction$NAME_En <- "Ontario"
-  f$Jurisdiction$COUNTRY <- "Canada"
-  f$PlanningGrid <- terra::rast(
+  f$jurisdiction <- terra::deepcopy(f$studyArea)
+  f$jurisdiction$jurisdiction_code <- "ON"
+  f$jurisdiction$NAME_En <- "Ontario"
+  f$jurisdiction$COUNTRY <- "Canada"
+  f$targetRasterGrid <- terra::rast(
     xmin = 0,
     xmax = 400,
     ymin = 0,
@@ -14,19 +14,19 @@ sol_sim_objects <- function() {
     ncols = 2,
     crs = "EPSG:5070"
   )
-  terra::values(f$PlanningGrid) <- seq_len(4)
+  terra::values(f$targetRasterGrid) <- seq_len(4)
   f$streams <- rbind(sol_line(100, -100, 500, 2), sol_line(300, -100, 500, 4))
   f$lakes <- rbind(sol_rect(125, 175, 125, 175), sol_rect(225, 275, 225, 275))
   f$lakes$Lake_area <- c(0.5, 1)
-  map <- terra::rast(f$PlanningGrid)
+  map <- terra::rast(f$targetRasterGrid)
   terra::values(map) <- 1
   list(
     studyArea = f$studyArea,
-    PlanningGrid = f$PlanningGrid,
-    Jurisdiction = f$Jurisdiction,
+    targetRasterGrid = f$targetRasterGrid,
+    jurisdiction = f$jurisdiction,
     riparianBufferPolicy = f$policy,
-    Hydrology_streams = f$streams,
-    Hydrology_lakes = f$lakes,
+    hydrologyStreams = f$streams,
+    hydrologyLakes = f$lakes,
     jurisdictionMap = map,
     jurisdictionLookup = data.frame(
       ID = 1,
@@ -109,7 +109,7 @@ testthat::test_that("actual simInit/spades produces isolated result and the vect
   testthat::expect_null(r$raster_m)
   testthat::expect_match(r$coverageConvention, "FULL grid-cell")
   testthat::expect_equal(
-    terra::compareGeom(r$riparianFraction, objects$PlanningGrid),
+    terra::compareGeom(r$riparianFraction, objects$targetRasterGrid),
     TRUE
   )
   testthat::expect_equal(
@@ -133,15 +133,15 @@ testthat::test_that("actual simInit/spades produces isolated result and the vect
 
 testthat::test_that("standalone default grid is 240 m and supplied 1000 m grid wins", {
   objects <- sol_sim_objects()
-  objects$PlanningGrid <- NULL
+  objects$targetRasterGrid <- NULL
   sim <- sol_sim("RiparianBuffers", dirname(sol_module), objects)
-  testthat::expect_equal(terra::res(sim$PlanningGrid), c(240, 240))
+  testthat::expect_equal(terra::res(sim$targetRasterGrid), c(240, 240))
   testthat::expect_equal(
-    unname(as.vector(terra::ext(sim$PlanningGrid))),
+    unname(as.vector(terra::ext(sim$targetRasterGrid))),
     c(0, 480, 0, 480)
   )
   objects <- sol_sim_objects()
-  objects$PlanningGrid <- terra::rast(
+  objects$targetRasterGrid <- terra::rast(
     xmin = 0,
     xmax = 1000,
     ymin = 0,
@@ -151,7 +151,7 @@ testthat::test_that("standalone default grid is 240 m and supplied 1000 m grid w
     crs = "EPSG:5070"
   )
   sim <- sol_sim("RiparianBuffers", dirname(sol_module), objects)
-  testthat::expect_equal(terra::res(sim$PlanningGrid), c(1000, 1000))
+  testthat::expect_equal(terra::res(sim$targetRasterGrid), c(1000, 1000))
 })
 
 testthat::test_that("module parameters default as documented and invalid values are rejected", {

@@ -2,12 +2,12 @@
 #'
 #' `policy` is a table with a `jurisdiction` column and four widths in metres
 #' (small/large stream, small/large lake), including one "default" row.
-#' `Jurisdiction` is a polygon vector with a recognised name or code column.
+#' `jurisdiction` is a polygon vector with a recognised name or code column.
 #' Province names (for example "Ontario", "Québec") are translated to codes
 #' (ON, QC). Jurisdictions without a policy row get a copy of the default row
 #' under their own code, and are listed in `diagnostics`. Returns list(policy,
-#' Jurisdiction, diagnostics); the `Jurisdiction` copy gains `jurisdiction_code`.
-resolveRiparianPolicy <- function(policy, Jurisdiction) {
+#' jurisdiction, diagnostics); the `jurisdiction` copy gains `jurisdiction_code`.
+resolveRiparianPolicy <- function(policy, jurisdiction) {
   # Require one jurisdiction key and a width in metres for each hydrological class.
   fields <- c("small_stream", "large_stream", "small_lake", "large_lake")
   required <- c("jurisdiction", fields)
@@ -62,17 +62,17 @@ resolveRiparianPolicy <- function(policy, Jurisdiction) {
       "postal",
       "postal_code"
     ),
-    names(Jurisdiction)
+    names(jurisdiction)
   )
   if (!length(key)) {
     stop(
-      "Jurisdiction requires jurisdiction_code, jurisdiction, NAME_En or a recognized name field."
+      "jurisdiction requires jurisdiction_code, jurisdiction, NAME_En or a recognized name field."
     )
   }
   # Preserve original jurisdiction labels for readable fallback diagnostics.
-  original <- trimws(as.character(Jurisdiction[[key[1]]][, 1]))
+  original <- trimws(as.character(jurisdiction[[key[1]]][, 1]))
   if (anyNA(original) || any(!nzchar(original))) {
-    stop("Jurisdiction names/codes must not be missing or empty.")
+    stop("jurisdiction names/codes must not be missing or empty.")
   }
   # Translate recognized province names, including accented Quebec, to CSV keys.
   mapping <- c(
@@ -105,7 +105,7 @@ resolveRiparianPolicy <- function(policy, Jurisdiction) {
     policy <- rbind(policy, row)
   }
   # Add resolved matching keys only to the local geometry returned to the caller.
-  Jurisdiction$jurisdiction_code <- code
+  jurisdiction$jurisdiction_code <- code
   # Make analytical defaults visible rather than silently treating them as legal policy.
   if (nrow(diagnostics)) {
     message(
@@ -114,5 +114,5 @@ resolveRiparianPolicy <- function(policy, Jurisdiction) {
     )
   }
   # Return the expanded policy, keyed polygons and audit table together.
-  list(policy = policy, Jurisdiction = Jurisdiction, diagnostics = diagnostics)
+  list(policy = policy, jurisdiction = jurisdiction, diagnostics = diagnostics)
 }

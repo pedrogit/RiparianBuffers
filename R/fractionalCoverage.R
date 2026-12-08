@@ -85,8 +85,8 @@ exactTileFractions <- function(template, lakeBufferArea) {
 #' independent of this output choice.
 fractionalCoverage <- function(
   studyArea,
-  PlanningGrid,
-  Jurisdiction,
+  targetRasterGrid,
+  jurisdiction,
   policy,
   streams,
   lakes,
@@ -142,9 +142,9 @@ fractionalCoverage <- function(
   }
   # Writing assumes a single-layer grid whose geometry defines every output cell.
   if (
-    !inherits(PlanningGrid, "SpatRaster") || terra::nlyr(PlanningGrid) != 1L
+    !inherits(targetRasterGrid, "SpatRaster") || terra::nlyr(targetRasterGrid) != 1L
   ) {
-    stop("PlanningGrid must be a single-layer SpatRaster.")
+    stop("target raster grid must be a single-layer SpatRaster.")
   }
   widths <- c("small_stream", "large_stream", "small_lake", "large_lake")
   # Require one complete, unambiguous policy row for every jurisdiction key.
@@ -206,8 +206,8 @@ fractionalCoverage <- function(
   tempVector <- file.path(tempFolder, vectorName)
   completed <- FALSE
   opened <- FALSE
-  # Copy the target reference raster geometry and give its single output layer a stable name.
-  writer <- terra::rast(PlanningGrid)
+  # Copy the target raster grid geometry and give its single output layer a stable name.
+  writer <- terra::rast(targetRasterGrid)
   names(writer) <- "riparianFraction"
   on.exit(
     {
@@ -238,8 +238,8 @@ fractionalCoverage <- function(
   )
   # Remember that on.exit must close this writer until writeStop succeeds.
   opened <- TRUE
-  nr <- terra::nrow(PlanningGrid)
-  nc <- terra::ncol(PlanningGrid)
+  nr <- terra::nrow(targetRasterGrid)
+  nc <- terra::ncol(targetRasterGrid)
   tileCells <- as.integer(tileCells)
   # One row per tile, numbered stripe by stripe (left to right, top to bottom).
   tiles <- do.call(
@@ -259,15 +259,15 @@ fractionalCoverage <- function(
   totalTiles <- nrow(tiles)
   ctx <- list(
     studyArea = studyArea,
-    Jurisdiction = Jurisdiction,
+    jurisdiction = jurisdiction,
     policy = policy,
     streams = streams,
     lakes = lakes,
     maxWidth = maxWidth,
-    gridExtent = as.vector(terra::ext(PlanningGrid)),
-    resolution = terra::res(PlanningGrid),
+    gridExtent = as.vector(terra::ext(targetRasterGrid)),
+    resolution = terra::res(targetRasterGrid),
     dim = c(nr, nc),
-    crs = terra::crs(PlanningGrid),
+    crs = terra::crs(targetRasterGrid),
     exportVector = exportVector,
     setLakeInteriorTo1 = setLakeInteriorTo1
   )
@@ -406,7 +406,7 @@ fractionalCoverage <- function(
         tile_id = integer(),
         geometry = sf::st_sfc(
           sf::st_multipolygon(),
-          crs = terra::crs(PlanningGrid)
+          crs = terra::crs(targetRasterGrid)
         )[FALSE]
       )
       sf::st_write(empty, tempVector, layer = vectorLayer, quiet = TRUE)

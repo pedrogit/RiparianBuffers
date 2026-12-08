@@ -5,7 +5,7 @@ cell of a map grid: **what fraction of this cell is covered by lake interiors
 and/or protective buffers of lakes and streams?** Lake interiors are optional.
 The answer is a single-layer raster,
 `sim$Riparian$riparianFraction`, with the same cells as the input
-target reference raster (`PlanningGrid`). The module only reads its inputs and never changes them.
+target raster grid (`targetRasterGrid`). The module only reads its inputs and never changes them.
 
 ## Contents
 
@@ -23,7 +23,7 @@ target reference raster (`PlanningGrid`). The module only reads its inputs and n
 |---|---|
 | Study area | The region you want results for (a polygon). |
 | Target reference raster | The grid of square cells the result is reported on. |
-| Jurisdiction | A province or state. Each one has its own buffer widths. |
+| jurisdiction | A province or state. Each one has its own buffer widths. |
 | Buffer | A band drawn around a stream or lake, a set distance wide. |
 | Lake-and-buffer area | The selected lake interiors and buffer area together, with overlaps counted once. |
 | Fraction | The part of one grid cell covered by the lake-and-buffer area, from 0 to 1. |
@@ -67,16 +67,16 @@ streams and lakes or the policy is complete.
 ### Data inputs
 
 Everything the module reads from the `simList`. Only `studyArea` and
-`PlanningGrid` (the target reference raster) must be supplied.
+`targetRasterGrid` (the target raster grid) must be supplied.
 
 | Input | Required | Type | What it is | If missing |
 |---|---|---|---|---|
 | `studyArea` | **Yes** | `SpatVector` or `sf` polygons, projected CRS in metres | The region to compute. | Stops with an error. |
-| `PlanningGrid` | Practically yes | single-layer `SpatRaster`, same CRS as `studyArea`, extent covering it | The target reference raster: the grid of cells the result is reported on. A supplied raster is used as is and never modified. | A 240 m grid over `studyArea` is built, only if no other module promises one. |
-| `Jurisdiction` | No | `SpatVector` or `sf` polygons | Provinces or states. Must carry a name or code column (`jurisdiction_code`, `jurisdiction`, `NAME_En`, `name`, `postal`, ...). Must not overlap, and must cover all non-lake land of the study area, apart from small fringes (see below). | North American political divisions 2021 v3 is downloaded. |
+| `targetRasterGrid` | Practically yes | single-layer `SpatRaster`, same CRS as `studyArea`, extent covering it | The target raster grid: the grid of cells the result is reported on. A supplied raster is used as is and never modified. | A 240 m grid over `studyArea` is built, only if no other module promises one. |
+| `jurisdiction` | No | `SpatVector` or `sf` polygons | Provinces or states. Must carry a name or code column (`jurisdiction_code`, `jurisdiction`, `NAME_En`, `name`, `postal`, ...). Must not overlap, and must cover all non-lake land of the study area, apart from small fringes (see below). | North American political divisions 2021 v3 is downloaded. |
 | `riparianBufferPolicy` | No | `data.frame` | Buffer widths in metres per jurisdiction (columns below). Needs one `default` row. | The bundled `data/riparianBufferPolicy.csv` is used. |
-| `Hydrology_streams` | No | `SpatVector` or `sf` lines | Stream lines with `ORD_STRA` (Strahler order) or a `hydro_class` column. | HydroRIVERS North America is downloaded. |
-| `Hydrology_lakes` | No | `SpatVector` or `sf` polygons | Lake polygons with `Lake_area` (km2) or a `hydro_class` column. | Global HydroLAKES is downloaded. |
+| `hydrologyStreams` | No | `SpatVector` or `sf` lines | Stream lines with `ORD_STRA` (Strahler order) or a `hydro_class` column. | HydroRIVERS North America is downloaded. |
+| `hydrologyLakes` | No | `SpatVector` or `sf` polygons | Lake polygons with `Lake_area` (km2) or a `hydro_class` column. | Global HydroLAKES is downloaded. |
 
 A valid, empty vector counts as "supplied": it means "none of this", and does
 not trigger a download. If another module promises one of these inputs but has
@@ -197,7 +197,7 @@ Functions: `resolveRiparianPolicy`, `classifyHydrology`.
 
 ### Step C: small gaps between jurisdictions (fringes)
 
-Jurisdiction outlines rarely match coastlines exactly, so thin slivers of land
+jurisdiction outlines rarely match coastlines exactly, so thin slivers of land
 are left with no jurisdiction. Without a rule the run would stop on the first
 one. Instead, every uncovered piece smaller than `fringeMaxArea_km2` takes the
 policy of its neighbour, chosen like this:
@@ -244,11 +244,11 @@ Functions: `validateJurisdictionOverlap`, `assignFringeToNeighbour`,
 
 ```mermaid
 flowchart TD
-    S["studyArea + PlanningGrid"] --> V1["validateVector<br/>repair, check CRS"]
-    V1 --> V2["validateMetreCRS and<br/>validatePlanningGrid"]
+    S["studyArea + targetRasterGrid"] --> V1["validateVector<br/>repair, check CRS"]
+    V1 --> V2["validateMetreCRS and<br/>validateTargetRasterGrid"]
     P["policy table<br/>supplied or bundled CSV"] --> W["widest width = margin size"]
     V2 --> W
-    W --> J["Jurisdiction<br/>supplied or downloaded"]
+    W --> J["jurisdiction<br/>supplied or downloaded"]
     W --> HS["Streams and lakes<br/>supplied or downloaded"]
     J --> R["resolveRiparianPolicy<br/>names to codes, default fallback"]
     HS --> C["classifyHydrology<br/>small or large class"]
@@ -398,7 +398,7 @@ Functions: `buildLakeBufferArea`, `clipToJurisdiction`, `selectIntersecting`,
 | `RiparianBuffers.R` | module definition | Parameters, inputs, outputs. |
 | `riparianBuffersInit.R` | `riparianBuffersInit` | Stage 1; calls stages 2 and 4; stores `Riparian`. |
 | `prepareRiparianInputs.R` | `prepareRiparianInputs`, `obtainRiparianSource`, `riparianSource`, `validateShapefile`, `zipShapefileProblem`, `readRiparianMargin`, `selectRiparianMargin` | Stage 2: obtain, read and select inputs. |
-| `validateRiparianInputs.R` | `validateVector`, `validateMetreCRS`, `validatePlanningGrid`, `classifyHydrology` | Stage 2: validation and classes. |
+| `validateRiparianInputs.R` | `validateVector`, `validateMetreCRS`, `validateTargetRasterGrid`, `classifyHydrology` | Stage 2: validation and classes. |
 | `validateRiparianInputs.R` | `uncoveredNonLakeLand`, `assignFringeToNeighbour`, `nonLakeLandArea`, `validateJurisdictionOverlap`, `validateJurisdictionGap`, `validateJurisdictionCoverage` | Fringes and the jurisdiction check. |
 | `resolveRiparianPolicy.R` | `resolveRiparianPolicy` | Maps jurisdictions to policy rows, with default fallback. |
 | `buildLakeBufferArea.R` | `buildLakeBufferArea`, `clipToJurisdiction`, `selectIntersecting`, `intersectPolygons`, `unionPolygons`, `polygonOnly` | Stage 3: the lake-and-buffer area of a tile. |
@@ -448,7 +448,7 @@ are built in a temporary folder and copied to the output folder only when comple
 ## Using it in a simulation
 
 Put the module in the module path and supply `studyArea` and, ideally,
-`PlanningGrid` (the target reference raster). The module outputs only `Riparian`. Any stream, lake or
+`targetRasterGrid` (the target raster grid). The module outputs only `Riparian`. Any stream, lake or
 jurisdiction data it downloads stay inside the module, and the objects you
 supplied are never altered.
 

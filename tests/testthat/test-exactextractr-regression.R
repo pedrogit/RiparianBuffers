@@ -51,8 +51,8 @@ testthat::test_that("disjoint features in one cell are summed, overlap is not co
 
 testthat::test_that("precomputed tile geometry preserves the lake-and-buffer area and empty behavior", {
   f <- sol_prepared(sol_fixture(20, lake = TRUE))
-  tile <- terra::as.polygons(terra::ext(f$PlanningGrid), crs = terra::crs(f$PlanningGrid))
-  args <- list(tileBox = tile, studyArea = f$studyArea, Jurisdiction = f$Jurisdiction,
+  tile <- terra::as.polygons(terra::ext(f$targetRasterGrid), crs = terra::crs(f$targetRasterGrid))
+  args <- list(tileBox = tile, studyArea = f$studyArea, jurisdiction = f$jurisdiction,
                policy = f$policy, streams = f$streams, lakes = f$lakes)
   baseline <- do.call(buildLakeBufferArea, args)
   reused <- do.call(buildLakeBufferArea, c(args, list(

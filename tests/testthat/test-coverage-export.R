@@ -8,7 +8,7 @@ testthat::test_that("straight stream widths give analytical exact fractions", {
       tolerance = 1e-6
     )
     testthat::expect_equal(
-      terra::compareGeom(r$riparianFraction, f$PlanningGrid),
+      terra::compareGeom(r$riparianFraction, f$targetRasterGrid),
       TRUE
     )
     testthat::expect_equal(terra::datatype(r$riparianFraction), "FLT8S")
@@ -40,7 +40,7 @@ testthat::test_that("lake interiors, shoreline buffers and overlaps count once",
   f$policy <- sol_policy(0)
   f$lakes <- sol_rect(-1000, 1000, -1000, 1000)
   f$lakes$Lake_area <- 10
-  f$Jurisdiction <- f$Jurisdiction[FALSE, ]
+  f$jurisdiction <- f$jurisdiction[FALSE, ]
   testthat::expect_equal(sol_vals(sol_run(sol_prepared(f))$riparianFraction), 1)
 })
 
@@ -58,7 +58,7 @@ testthat::test_that("excluding lake interiors retains exterior buffers and remov
   )
   shape <- terra::vect(result$vectorBufferFile)
   testthat::expect_equal(
-    exactTileFractions(p$PlanningGrid, shape),
+    exactTileFractions(p$targetRasterGrid, shape),
     0.2,
     tolerance = 1e-6
   )
@@ -110,7 +110,7 @@ testthat::test_that("invalid lake subtraction retries exact subdivisions without
   testthat::expect_equal(all(terra::is.valid(result)), TRUE)
   testthat::expect_equal(sum(terra::expanse(result, transform = FALSE)), 5000)
   testthat::expect_equal(
-    exactTileFractions(sol_fixture()$PlanningGrid, result),
+    exactTileFractions(sol_fixture()$targetRasterGrid, result),
     0.5
   )
   testthat::expect_identical(subtractLakeInteriors(NULL, water), NULL)
@@ -123,15 +123,15 @@ testthat::test_that("invalid lake subtraction retries exact subdivisions without
   repaired <- subtractLakeInteriors(invalid, water)
   testthat::expect_equal(all(terra::is.valid(repaired)), TRUE)
   testthat::expect_equal(
-    exactTileFractions(sol_fixture()$PlanningGrid, repaired),
+    exactTileFractions(sol_fixture()$targetRasterGrid, repaired),
     0.5
   )
 })
 
 testthat::test_that("receiving policy and margin features cross jurisdiction and study borders", {
   f <- sol_fixture()
-  f$Jurisdiction <- rbind(sol_rect(0, 50), sol_rect(50, 100))
-  f$Jurisdiction$jurisdiction_code <- c("ON", "QC")
+  f$jurisdiction <- rbind(sol_rect(0, 50), sol_rect(50, 100))
+  f$jurisdiction$jurisdiction_code <- c("ON", "QC")
   f$policy$small_stream <- c(20, 10, 30)
   f$streams <- sol_line(45)
   # ON gets x=35..50 (15 m); QC gets x=50..75 (25 m).
@@ -140,7 +140,7 @@ testthat::test_that("receiving policy and margin features cross jurisdiction and
     0.4,
     tolerance = 1e-6
   )
-  f$Jurisdiction <- sol_fixture()$Jurisdiction
+  f$jurisdiction <- sol_fixture()$jurisdiction
   f$policy <- sol_policy(20)
   f$streams <- sol_line(-10)
   p <- sol_prepared(f)
@@ -157,9 +157,9 @@ testthat::test_that("receiving policy and margin features cross jurisdiction and
 testthat::test_that("partial study cells, non-square cells and tiled append agree", {
   f <- sol_fixture(20, lake = TRUE)
   f$studyArea <- sol_rect(0, 150, 0, 100)
-  f$Jurisdiction <- terra::deepcopy(f$studyArea)
-  f$Jurisdiction$jurisdiction_code <- "ON"
-  f$PlanningGrid <- terra::rast(
+  f$jurisdiction <- terra::deepcopy(f$studyArea)
+  f$jurisdiction$jurisdiction_code <- "ON"
+  f$targetRasterGrid <- terra::rast(
     xmin = 0,
     xmax = 300,
     ymin = 0,
@@ -177,7 +177,7 @@ testthat::test_that("partial study cells, non-square cells and tiled append agre
     tolerance = 1e-8
   )
   testthat::expect_equal(
-    terra::compareGeom(tiled$riparianFraction, f$PlanningGrid),
+    terra::compareGeom(tiled$riparianFraction, f$targetRasterGrid),
     TRUE
   )
   testthat::expect_equal(
@@ -185,13 +185,13 @@ testthat::test_that("partial study cells, non-square cells and tiled append agre
     c(FALSE, FALSE, TRUE, FALSE, FALSE, TRUE)
   )
   shape <- terra::vect(tiled$vectorBufferFile)
-  terra::values(f$PlanningGrid) <- 1
-  testthat::expect_equal(terra::same.crs(shape, f$PlanningGrid), TRUE)
+  terra::values(f$targetRasterGrid) <- 1
+  testthat::expect_equal(terra::same.crs(shape, f$targetRasterGrid), TRUE)
   testthat::expect_equal(names(shape), "tile_id")
   testthat::expect_gte(length(unique(shape$tile_id)), 2L)
   testthat::expect_equal(
     sol_vals(tiled$riparianFraction)[!is.na(sol_vals(tiled$riparianFraction))],
-    exactTileFractions(f$PlanningGrid, shape)[
+    exactTileFractions(f$targetRasterGrid, shape)[
       !is.na(sol_vals(tiled$riparianFraction))
     ],
     tolerance = 1e-9
@@ -212,9 +212,9 @@ testthat::test_that("partial study cells, non-square cells and tiled append agre
 testthat::test_that("fully lake-covered non-square cells and partial study cells use full denominator", {
   f <- sol_fixture(0)
   f$studyArea <- sol_rect(0, 150, 0, 100)
-  f$Jurisdiction <- terra::deepcopy(f$studyArea)
-  f$Jurisdiction$jurisdiction_code <- "ON"
-  f$PlanningGrid <- terra::rast(
+  f$jurisdiction <- terra::deepcopy(f$studyArea)
+  f$jurisdiction$jurisdiction_code <- "ON"
+  f$targetRasterGrid <- terra::rast(
     xmin = 0,
     xmax = 300,
     ymin = 0,
@@ -280,7 +280,7 @@ testthat::test_that("empty exports are readable and existing outputs are protect
   testthat::expect_equal(nrow(empty), 0L)
   testthat::expect_equal(
     sf::st_crs(empty)$wkt,
-    sf::st_crs(terra::crs(f$PlanningGrid))$wkt
+    sf::st_crs(terra::crs(f$targetRasterGrid))$wkt
   )
   hash <- tools::md5sum(list.files(dirname(r$rasterFile), full.names = TRUE))
   sol_error(sol_run(p, output = dirname(r$rasterFile)), "overwrite")

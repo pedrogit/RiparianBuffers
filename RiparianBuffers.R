@@ -106,12 +106,12 @@ defineModule(
         "Required polygon study area in projected metre CRS."
       ),
       expectsInput(
-        "PlanningGrid",
+        "targetRasterGrid",
         "SpatRaster",
-        "Read-only target reference raster (the common grid); 240 m standalone fallback only if not supplied or promised upstream."
+        "Read-only target raster grid (the common grid); 240 m standalone fallback only if not supplied or promised upstream."
       ),
       expectsInput(
-        "Jurisdiction",
+        "jurisdiction",
         c("SpatVector", "sf"),
         "Optional jurisdiction polygons; downloaded when missing."
       ),
@@ -121,12 +121,12 @@ defineModule(
         "Optional widths in metres; bundled simplified analytical assumptions when missing."
       ),
       expectsInput(
-        "Hydrology_streams",
+        "hydrologyStreams",
         c("SpatVector", "sf"),
         "Optional streams covering the whole margin, with ORD_STRA or validated hydro_class; North American HydroRIVERS when missing."
       ),
       expectsInput(
-        "Hydrology_lakes",
+        "hydrologyLakes",
         c("SpatVector", "sf"),
         "Optional lakes covering the whole margin, with Lake_area (km2) or validated hydro_class; global HydroLAKES when missing."
       )
@@ -160,15 +160,15 @@ doEvent.RiparianBuffers <- function(sim, eventTime, eventType) {
   }
   ## Do not compete with an upstream provider, including one whose init has not run.
   if (
-    is.null(sim$PlanningGrid) &&
-      !SpaDES.core::suppliedElsewhere("PlanningGrid", sim)
+    is.null(sim$targetRasterGrid) &&
+      !SpaDES.core::suppliedElsewhere("targetRasterGrid", sim)
   ) {
     # Build the standalone grid only after validating polygon geometry and metre units.
     area <- validateVector(sim$studyArea, "studyArea", "polygons")$vector
     validateMetreCRS(area, "studyArea")
     e <- terra::ext(area)
     # Round up the extent so the 240 m fallback does not omit boundary strips.
-    sim$PlanningGrid <- terra::rast(
+    sim$targetRasterGrid <- terra::rast(
       xmin = e[1],
       xmax = e[1] + ceiling((e[2] - e[1]) / 240) * 240,
       ymin = e[3],

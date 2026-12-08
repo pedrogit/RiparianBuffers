@@ -115,7 +115,7 @@ processPieceGroup <- function(ctx, job) {
 #' elapsed time.
 assignPiecesToJurisdiction <- function(
   pieces,
-  Jurisdiction,
+  jurisdiction,
   tileSize = 128000,
   margin = 2000,
   vertexSpacing_m = 1000,
@@ -124,7 +124,7 @@ assignPiecesToJurisdiction <- function(
   workers = 1L,
   workDir = tempdir()
 ) {
-  # Returns, for every piece, the row of the neighbouring Jurisdiction feature,
+  # Returns, for every piece, the row of the neighbouring jurisdiction feature,
   # plus per-component timing and memory. A piece's neighbour is found by
   # counting nearest neighbours: edges are densified to vertexSpacing_m, each piece
   # vertex picks the jurisdiction owning its nearest jurisdiction vertex, and the
@@ -133,8 +133,8 @@ assignPiecesToJurisdiction <- function(
   # borderTolerance of it is decided exactly by shared border length. Pieces pair
   # with a small crop of the jurisdictions, never the whole layer.
   t0 <- proc.time()[["elapsed"]]
-  rows <- Jurisdiction[, 0]
-  rows$.row <- seq_len(nrow(Jurisdiction))
+  rows <- jurisdiction[, 0]
+  rows$.row <- seq_len(nrow(jurisdiction))
   centres <- terra::crds(terra::centroids(pieces))
   key <- paste(floor(centres[, 1] / tileSize), floor(centres[, 2] / tileSize))
   groups <- split(seq_len(nrow(pieces)), key)

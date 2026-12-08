@@ -328,8 +328,8 @@ selectRiparianMargin <- function(x, marginBox) {
 #' sources, policy fallbacks, margin and fringe summary.
 prepareRiparianInputs <- function(
   studyArea,
-  PlanningGrid,
-  Jurisdiction = NULL,
+  targetRasterGrid,
+  jurisdiction = NULL,
   policy = NULL,
   streams = NULL,
   lakes = NULL,
@@ -343,7 +343,7 @@ prepareRiparianInputs <- function(
   jurisdictionMargin_m = 1e5
 ) {
   # Capture original CRS declarations for diagnostics before inputs are copied,
-  # repaired, or projected to the PlanningGrid working CRS.
+  # repaired, or projected to the targetRasterGrid working CRS.
   sourceCRS <- list(
     studyArea = terra::crs(
       if (inherits(studyArea, "SpatVector")) {
@@ -352,7 +352,7 @@ prepareRiparianInputs <- function(
         terra::vect(studyArea)
       }
     ),
-    PlanningGrid = terra::crs(PlanningGrid)
+    targetRasterGrid = terra::crs(targetRasterGrid)
   )
   # Validate and locally repair the study boundary before deriving extents.
   a <- validateVector(studyArea, "studyArea", "polygons")
@@ -363,8 +363,8 @@ prepareRiparianInputs <- function(
   # Buffer widths are distance-based, so both study area and output grid must
   # use the same projected metre CRS.
   validateMetreCRS(area, "studyArea")
-  validatePlanningGrid(PlanningGrid, area)
-  target <- terra::crs(PlanningGrid)
+  validateTargetRasterGrid(targetRasterGrid, area)
+  target <- terra::crs(targetRasterGrid)
   # State whether assumptions came from bundled analytical defaults or caller
   # input; neither source represents independently verified legal policy.
   policySource <- if (is.null(policy)) {
@@ -395,7 +395,7 @@ prepareRiparianInputs <- function(
     "large_lake"
   )]))
   box <- terra::ext(area)
-  # Construct the rectangular margin in the PlanningGrid CRS and metre units.
+  # Construct the rectangular margin in the targetRasterGrid CRS and metre units.
   marginBox <- terra::as.polygons(
     terra::ext(
       box[1] - marginWidth,
@@ -460,7 +460,7 @@ prepareRiparianInputs <- function(
     ),
     crs = target
   )
-  j <- prepare(Jurisdiction, "jurisdiction", "polygons", jurisdictionCrop)
+  j <- prepare(jurisdiction, "jurisdiction", "polygons", jurisdictionCrop)
   resolved <- resolveRiparianPolicy(policy, j)
   # Prepare both feature types needed to generate stream and lake buffers.
   s <- prepare(streams, "streams", "lines")
@@ -471,13 +471,13 @@ prepareRiparianInputs <- function(
   # assignment: checking the original provinces is fast, whereas re-checking
   # after appending tens of thousands of disjoint fringe pieces re-dissolves
   # every piece.
-  validateJurisdictionOverlap(resolved$Jurisdiction, study, area, l)
-  assigned <- list(Jurisdiction = resolved$Jurisdiction, fringe = NULL)
-  if (nrow(resolved$Jurisdiction)) {
+  validateJurisdictionOverlap(resolved$jurisdiction, study, area, l)
+  assigned <- list(jurisdiction = resolved$jurisdiction, fringe = NULL)
+  if (nrow(resolved$jurisdiction)) {
     # Small uncovered fringes (shoreline or boundary mismatch) receive their
     # neighbour's policy; any piece at or above fringeMaxArea_km2 stops here.
     assigned <- assignFringeToNeighbour(
-      resolved$Jurisdiction,
+      resolved$jurisdiction,
       area,
       l,
       maxArea_km2 = fringeMaxArea_km2,
@@ -485,7 +485,7 @@ prepareRiparianInputs <- function(
       workDir = workDir,
       study = study
     )
-    resolved$Jurisdiction <- assigned$Jurisdiction
+    resolved$jurisdiction <- assigned$jurisdiction
     if (!is.null(assigned$fringe)) {
       message(
         "Assigned ",
@@ -500,15 +500,15 @@ prepareRiparianInputs <- function(
       # Fringe assignment was disabled, so require strict coverage directly.
       # When fringeMaxArea_km2 > 0, assignFringeToNeighbour already checked the
       # gap and either found <= areaTolerance or assigned every disjoint piece.
-      gap <- uncoveredNonLakeLand(resolved$Jurisdiction, study, l)
+      gap <- uncoveredNonLakeLand(resolved$jurisdiction, study, l)
       validateJurisdictionGap(gap, area, l)
     }
   }
   # Return validated inputs plus auditable policy, CRS, repair, and source data.
   list(
     studyArea = area,
-    PlanningGrid = PlanningGrid,
-    Jurisdiction = resolved$Jurisdiction,
+    targetRasterGrid = targetRasterGrid,
+    jurisdiction = resolved$jurisdiction,
     policy = resolved$policy,
     streams = s,
     lakes = l,

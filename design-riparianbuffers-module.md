@@ -25,13 +25,13 @@ Explain that stream centreline data do not define explicit river water-surface p
 
 Use the module name `RiparianBuffers` consistently in directory, main filename, metadata, event handler, and parameter namespace. Provide one `init` event, with no recurring events or debugger calls.
 
-Expose `sim$Riparian$riparianFraction` as a single-layer `SpatRaster` aligned exactly to the selected target reference raster. The original module also writes `sim$Riparian`, so the two are never loaded together. Preserve the list's `policy` element; add method, coverage convention, source CRS, policy-fallback diagnostics, and lake/border-rule metadata. Do not retain a misleading `raster_m` field: the exact engine has no fine-raster resolution. Document the object-name and metadata compatibility differences.
+Expose `sim$Riparian$riparianFraction` as a single-layer `SpatRaster` aligned exactly to the selected target raster grid. The original module also writes `sim$Riparian`, so the two are never loaded together. Preserve the list's `policy` element; add method, coverage convention, source CRS, policy-fallback diagnostics, and lake/border-rule metadata. Do not retain a misleading `raster_m` field: the exact engine has no fine-raster resolution. Document the object-name and metadata compatibility differences.
 
-Use the common shared object name `PlanningGrid`. Accept a supplied target reference raster; otherwise build a documented 240 m default during standalone input preparation. A supplied grid overrides this fallback, including the 1000 m grid used in the Angela example. Never replace or modify an existing or upstream-promised grid. Output resolution is independent of geometry processing. Use jurisdiction polygons, not a resampled coarse jurisdiction raster. Existing jurisdiction raster/lookup products alone are insufficient to recover precise boundaries; obtain polygons when missing.
+Use the common shared object name `targetRasterGrid`. Accept a supplied target raster grid; otherwise build a documented 240 m default during standalone input preparation. A supplied grid overrides this fallback, including the 1000 m grid used in the Angela example. Never replace or modify an existing or upstream-promised grid. Output resolution is independent of geometry processing. Use jurisdiction polygons, not a resampled coarse jurisdiction raster. Existing jurisdiction raster/lookup products alone are insufficient to recover precise boundaries; obtain polygons when missing.
 
 ### Naming and shared inputs
 
-- External input names are: `studyArea`, `PlanningGrid`, `Jurisdiction`, `riparianBufferPolicy`, `Hydrology_streams`, and `Hydrology_lakes`. The new algorithm does not require `jurisdictionMap` or `jurisdictionLookup`.
+- External input names are: `studyArea`, `targetRasterGrid`, `jurisdiction`, `riparianBufferPolicy`, `hydrologyStreams`, and `hydrologyLakes`. The new algorithm does not require `jurisdictionMap` or `jurisdictionLookup`.
 - Reuse suitable explicitly supplied/upstream inputs; prepare missing data locally. Never overwrite, repair, project, classify, or extend an input in place. Keep modified or fallback geometries and policy tables module-local. The only output is `Riparian`.
 - Do not store independently downloaded fallback streams and lakes under the input names. Do not assume cropped streams and lakes from another module supplies the margin; independently prepared fallback data remain isolated.
 - Keep working variables module-local. Do not leak intermediate objects into the shared `sim` or `.GlobalEnv`.
@@ -44,7 +44,7 @@ Keep standalone operation: require `studyArea`; accept upstream/supplied grid, j
 
 ### Automatic water-data downloads
 
-Independently check the two optional inputs. If `Hydrology_streams` is missing and not promised by a configured upstream provider, automatically obtain North American HydroRIVERS from `https://data.hydrosheds.org/file/HydroRIVERS/HydroRIVERS_v10_na_shp.zip`. If `Hydrology_lakes` is missing and not promised upstream, automatically obtain global HydroLAKES from `https://data.hydrosheds.org/file/hydrolakes/HydroLAKES_polys_v10_shp.zip`. When both are missing, obtain both; when only one is missing, obtain only that dataset. No external data-preparation module is required.
+Independently check the two optional inputs. If `hydrologyStreams` is missing and not promised by a configured upstream provider, automatically obtain North American HydroRIVERS from `https://data.hydrosheds.org/file/HydroRIVERS/HydroRIVERS_v10_na_shp.zip`. If `hydrologyLakes` is missing and not promised upstream, automatically obtain global HydroLAKES from `https://data.hydrosheds.org/file/hydrolakes/HydroLAKES_polys_v10_shp.zip`. When both are missing, obtain both; when only one is missing, obtain only that dataset. No external data-preparation module is required.
 
 Reuse a validated complete local archive/extraction before downloading, validate required shapefile components and classification attributes, and prepare margin-aware module-local working copies as specified below. Supplied invalid inputs produce a clear validation error, not silent replacement. Download/extraction failures must stop with the dataset, URL and local path identified; do not silently substitute empty streams and lakes or a zero raster. Missing inputs must be distinguished from supplied valid empty datasets, which should not trigger downloads. Document internet access, download/storage costs and geographic coverage.
 
@@ -122,7 +122,7 @@ Run offline deterministic synthetic tests before remote data preparation:
 - Overlapping stream/lake buffers do not double-count.
 - Two adjacent jurisdictions with unequal widths, including features entirely across the border.
 - Features just outside study-area/tile boundaries that contribute buffers inside.
-- Jurisdiction coverage gaps/overlaps and invalid/duplicate/missing policies.
+- jurisdiction coverage gaps/overlaps and invalid/duplicate/missing policies.
 - Empty streams/lakes, no lake-and-buffer area, full-cell coverage, partial study-area cells, and outside-area NA values.
 - Non-square grid cells and geometry alignment; no rounded resolution-ratio assumption.
 - Exact-coverage fixture accuracy and tiled-versus-untiled equivalence across tile boundaries.
@@ -136,7 +136,7 @@ The old output is a comparison baseline only, not a correctness oracle: changed 
 
 ## 7. Separate Angela demonstration and rollout
 
-Add an opt-in `EasternCanadaForAngela/run_RiparianBuffers_new.R`, leaving the existing script and GeoTIFFs unchanged. Use the existing study area and 1000 m target reference raster, validate cached inputs, and isolate new outputs/cache under a location specific to the new module. Never load the original in the same simulation. Document that Landbase's existing explicit load-order reference and input still target the old module/result; selecting the new result needs separate explicit integration work.
+Add an opt-in `EasternCanadaForAngela/run_RiparianBuffers_new.R`, leaving the existing script and GeoTIFFs unchanged. Use the existing study area and 1000 m target raster grid, validate cached inputs, and isolate new outputs/cache under a location specific to the new module. Never load the original in the same simulation. Document that Landbase's existing explicit load-order reference and input still target the old module/result; selecting the new result needs separate explicit integration work.
 
 After unit/integration tests, run a small representative real-data subset spanning a jurisdiction boundary, compare geometries/fractions, and measure tile runtime/memory. Report estimates before a full Angela-area execution. A full-area production run is **not part of initial implementation validation** and should be requested separately after reviewing the subset.
 
