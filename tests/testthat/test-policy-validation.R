@@ -96,7 +96,10 @@ testthat::test_that("CRS, grid geometry, repair and jurisdiction coverage are ch
   sol_error(validateVector(f$streams, "area", "polygons"), "polygons")
   sol_error(validateVector(1, "area", "polygons"), "SpatVector")
   sol_error(
-    validateTargetRasterGrid(c(f$targetRasterGrid, f$targetRasterGrid), f$studyArea),
+    validateTargetRasterGrid(
+      c(f$targetRasterGrid, f$targetRasterGrid),
+      f$studyArea
+    ),
     "single-layer"
   )
   small <- terra::rast(
@@ -211,39 +214,60 @@ testthat::test_that("fringe goes to the longest shared border or the nearest jur
   study <- sol_rect(0, 100)
   noLakes <- sol_rect(0, 1)[FALSE, ]
   # Two jurisdictions flank a gap; QC shares the longer edge with the 0-100 y gap.
-  on <- sol_rect(0, 40, 0, 100); on$jurisdiction_code <- "ON"
-  qc <- sol_rect(60, 100, 0, 100); qc$jurisdiction_code <- "QC"
+  on <- sol_rect(0, 40, 0, 100)
+  on$jurisdiction_code <- "ON"
+  qc <- sol_rect(60, 100, 0, 100)
+  qc$jurisdiction_code <- "QC"
   jur <- rbind(on, qc)
   # Gap strip x 40-60: equal borders, so a tie falls to one of the two.
   out <- assignFringeToNeighbour(jur, study, noLakes, maxArea_km2 = 1)
   testthat::expect_true(out$fringe$jurisdiction_code %in% c("ON", "QC"))
   # Asymmetric borders: QC touches only part of the gap's edge.
-  qc2 <- sol_rect(60, 100, 0, 30); qc2$jurisdiction_code <- "QC"
-  on2 <- sol_rect(0, 60, 0, 100); on2$jurisdiction_code <- "ON"
+  qc2 <- sol_rect(60, 100, 0, 30)
+  qc2$jurisdiction_code <- "QC"
+  on2 <- sol_rect(0, 60, 0, 100)
+  on2$jurisdiction_code <- "ON"
   gapStudy <- sol_rect(0, 100, 0, 100)
-  out2 <- assignFringeToNeighbour(rbind(on2, qc2), gapStudy, noLakes, maxArea_km2 = 1)
+  out2 <- assignFringeToNeighbour(
+    rbind(on2, qc2),
+    gapStudy,
+    noLakes,
+    maxArea_km2 = 1
+  )
   # The region x 60-100, y 30-100 touches ON along 70 m and QC along 40 m.
   testthat::expect_identical(out2$fringe$jurisdiction_code, "ON")
   # A piece separated from every jurisdiction goes to the nearest one.
-  far <- sol_rect(0, 10, 0, 100); far$jurisdiction_code <- "ON"
-  out3 <- assignFringeToNeighbour(far, sol_rect(0, 12, 0, 100), noLakes, maxArea_km2 = 1)
+  far <- sol_rect(0, 10, 0, 100)
+  far$jurisdiction_code <- "ON"
+  out3 <- assignFringeToNeighbour(
+    far,
+    sol_rect(0, 12, 0, 100),
+    noLakes,
+    maxArea_km2 = 1
+  )
   testthat::expect_identical(out3$fringe$jurisdiction_code, "ON")
 })
 
 testthat::test_that("tiled neighbour assignment is tile-independent and reports timing", {
-  on <- sol_rect(0, 40, 0, 100); on$jurisdiction_code <- "ON"
-  qc <- sol_rect(60, 100, 0, 100); qc$jurisdiction_code <- "QC"
+  on <- sol_rect(0, 40, 0, 100)
+  on$jurisdiction_code <- "ON"
+  qc <- sol_rect(60, 100, 0, 100)
+  qc$jurisdiction_code <- "QC"
   jur <- rbind(on, qc)
   # Four pieces: two near ON, one near QC, one touching neither within 1 m.
   pieces <- rbind(
-    sol_rect(40, 42, 10, 20), sol_rect(38, 40, 60, 70),
-    sol_rect(58, 60, 30, 40), sol_rect(50, 52, 80, 90)
+    sol_rect(40, 42, 10, 20),
+    sol_rect(38, 40, 60, 70),
+    sol_rect(58, 60, 30, 40),
+    sol_rect(50, 52, 80, 90)
   )
   one <- assignPiecesToJurisdiction(pieces, jur, tileSize = 1000)
   small <- assignPiecesToJurisdiction(pieces, jur, tileSize = 15)
   testthat::expect_identical(one$row, small$row)
   testthat::expect_equal(one$row[1:3], c(1L, 1L, 2L))
-  testthat::expect_true(all(c("component", "seconds", "peak_rss_MB") %in% names(one$timing)))
+  testthat::expect_true(all(
+    c("component", "seconds", "peak_rss_MB") %in% names(one$timing)
+  ))
   # A piece straddling both neighbours goes to the one sharing the longer border.
   both <- sol_rect(40, 60, 0, 100)
   out <- assignPiecesToJurisdiction(both, jur)
@@ -265,13 +289,24 @@ testthat::test_that("uncovered non-lake land splits into pieces and removes only
   )
   # With no lakes the remainder is returned unchanged in area.
   testthat::expect_equal(
-    sum(terra::expanse(uncoveredNonLakeLand(jur, study, lakes[FALSE, ]), transform = FALSE)),
+    sum(terra::expanse(
+      uncoveredNonLakeLand(jur, study, lakes[FALSE, ]),
+      transform = FALSE
+    )),
     2000,
     tolerance = 1e-9
   )
   # A lake covering one whole strip removes it; a full cover leaves nothing.
-  full <- uncoveredNonLakeLand(jur, study, rbind(sol_rect(0, 10), sol_rect(90, 100)))
-  testthat::expect_equal(sum(terra::expanse(full, transform = FALSE)), 0, tolerance = 1e-9)
+  full <- uncoveredNonLakeLand(
+    jur,
+    study,
+    rbind(sol_rect(0, 10), sol_rect(90, 100))
+  )
+  testthat::expect_equal(
+    sum(terra::expanse(full, transform = FALSE)),
+    0,
+    tolerance = 1e-9
+  )
 })
 
 testthat::test_that("prepareRiparianInputs checks overlaps before fringe assignment and enforces coverage", {
@@ -295,7 +330,10 @@ testthat::test_that("prepareRiparianInputs checks overlaps before fringe assignm
     TRUE
   )
   sol_error(sol_prepared(fGap, fringeMaxArea_km2 = 0), "uncovered")
-  sol_error(sol_prepared(fGap, fringeMaxArea_km2 = 0.004), "uncovered non-lake land piece")
+  sol_error(
+    sol_prepared(fGap, fringeMaxArea_km2 = 0.004),
+    "uncovered non-lake land piece"
+  )
 
   # Empty jurisdictions fail on non-lake land and pass when lakes cover everything.
   fEmpty <- f

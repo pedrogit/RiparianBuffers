@@ -1,46 +1,65 @@
-# Geometry helpers retain the original streams and lakes; buffering uses a trimmed copy only.
-# NULL denotes an empty lake-and-buffer area; supplied vectors are never modified.
+# Build lake-and-buffer shapes for each tile using shared helpers to select,
+# intersect, dissolve and subtract areas. These functions are grouped so
+# buffer construction consistently handles empty areas and avoids double counting.
+# Shape helpers keep the original streams and lakes; buffers use a trimmed copy only.
+# NULL means an empty lake-and-buffer area; supplied shapes are never modified.
+
+# -----------------------------------------------------------------------------
+#' Remove data columns from a nonempty set of shapes
+#'
+#' Despite its name, this helper does not select only polygons.
+#' @param x SpatVector of any shape type, or NULL. NULL and inputs with no shapes
+#'   return NULL; otherwise the shapes are returned without data columns.
+# -----------------------------------------------------------------------------
 polygonOnly <- function(x) {
-  # Treat missing or zero-feature inputs uniformly as an absent polygon result.
+  # Use NULL for missing inputs and inputs with no shapes.
   if (is.null(x) || !nrow(x)) {
     return(NULL)
   }
-  # Drop all attributes so geometry operations cannot propagate irrelevant fields.
+  # Remove data columns so later shape operations do not carry unneeded values.
   x[, 0]
 }
 
-#' Geometric intersection of two polygon vectors
+# -----------------------------------------------------------------------------
+#' Find the area shared by two sets of polygons
 #'
-#' Returns the area shared by `x` and `y` as geometry only (no attributes), or
+#' Returns the area shared by `x` and `y` as shapes only (no data columns), or
 #' NULL when either input is NULL/empty or they do not overlap. The NULL result
-#' is how the module represents "no polygon here".
+#' means "no polygon here" throughout this module.
+#'
+#' @param x Polygon SpatVector, or NULL, using the same map coordinate system as `y`.
+#' @param y Polygon SpatVector, or NULL, using the same map coordinate system as `x`.
+# -----------------------------------------------------------------------------
 intersectPolygons <- function(x, y) {
-  # Short-circuit empty inputs because terra intersection needs actual features.
+  # Return early for empty inputs because terra needs actual shapes to intersect.
   if (is.null(x) || is.null(y) || !nrow(x) || !nrow(y)) {
     return(NULL)
   }
-  # Restrict both operands to polygons and discard attributes from the result.
-  polygonOnly(terra::intersect(
-    polygonOnly(x),
-    polygonOnly(y)
-  ))
+  # Remove data columns from both inputs and from their shared area.
+  polygonOnly(terra::intersect(polygonOnly(x), polygonOnly(y)))
 }
 
-#' Dissolve a list of polygon vectors into one non-overlapping area
+# -----------------------------------------------------------------------------
+#' Dissolve a list of polygons so no area is counted twice
 #'
 #' `parts` is a list whose elements may be NULL or empty (they are dropped).
 #' Overlapping pieces are merged so that no area is counted twice when cell
-#' coverage is later computed. Returns geometry only, or NULL if nothing remains.
+#' cell fractions are later calculated. Returns shapes only, or NULL if nothing remains.
+#'
+#' @param parts List of polygon SpatVectors using the same map coordinate system;
+#'   NULL entries and entries with no shapes are discarded.
+# -----------------------------------------------------------------------------
 unionPolygons <- function(parts) {
   # Remove absent pieces collected from empty classes, tiles, or intersections.
   parts <- Filter(function(x) !is.null(x) && nrow(x) > 0L, parts)
   if (!length(parts)) {
     return(NULL)
   }
-  # Dissolve all remaining overlaps so coverage fractions cannot double count area.
+  # Dissolve overlaps by merging them, so cell fractions cannot count an area twice.
   polygonOnly(terra::aggregate(do.call(rbind, parts), dissolve = TRUE))
 }
 
+# -----------------------------------------------------------------------------
 #' Clip buffers to one jurisdiction
 #'
 #' Returns the part of `buffered` (a SpatVector of buffer polygons) that lies
@@ -53,7 +72,15 @@ unionPolygons <- function(parts) {
 #' vertices). Most buffers lie entirely inside the jurisdiction, and for those the
 #' intersection returns the buffer unchanged. Testing "within" first is cheap
 #' and lets those buffers skip the costly operation, with an identical result.
+#'
+#' @param buffered Polygon SpatVector of buffers, or NULL, using the same map coordinate system as
+#'   `jurisdiction`; overlaps are allowed and are not dissolved here.
+#' @param jurisdiction Polygon SpatVector representing one jurisdiction clipped
+#'   to the tile, or NULL, using the same map coordinate system as `buffered`.
+# -----------------------------------------------------------------------------
 clipToJurisdiction <- function(buffered, jurisdiction) {
+  # Overall sequence: keep buffers already inside, precisely clip the others,
+  # then combine the pieces. Dissolving overlaps is deferred to unionPolygons().
   # Nothing to clip: either no buffers or no jurisdiction area in this tile.
   if (is.null(buffered) || is.null(jurisdiction)) {
     return(NULL)
@@ -63,7 +90,7 @@ clipToJurisdiction <- function(buffered, jurisdiction) {
   parts <- Filter(
     Negate(is.null),
     list(
-      # Buffers wholly inside are kept as they are (attributes dropped).
+      # Keep buffers wholly inside as they are, without data columns.
       if (any(inside)) polygonOnly(buffered[inside, ]),
       # Buffers that cross the boundary, or lie outside it, get the precise clip.
       # Outside buffers simply produce no piece here.
@@ -74,48 +101,69 @@ clipToJurisdiction <- function(buffered, jurisdiction) {
   if (!length(parts)) {
     return(NULL)
   }
-  # Stack the kept and clipped pieces into one vector; unname avoids rbind
+  # Combine the kept and clipped shapes; unname avoids rbind
   # treating the list names as extra arguments.
   do.call(rbind, unname(parts))
 }
 
-#' Keep the features of `x` that touch `region`
+# -----------------------------------------------------------------------------
+#' Keep whole shapes of `x` that overlap or touch `region`
 #'
-#' Whole features are returned with their attributes (hydro_class is needed
+#' Whole shapes are returned with their data columns (hydro_class is needed
 #' later); nothing is trimmed. Returns NULL when `x` or `region` is empty or no
-#' feature intersects. Used to pick the streams and lakes that could affect a tile.
+#' shape overlaps or touches. Used to pick streams and lakes that could affect a tile.
+#'
+#' @param x Candidate SpatVector, or NULL; whole shapes that overlap or touch and
+#'   their data columns are kept, including `hydro_class` when present.
+#' @param region Polygon SpatVector defining the selection region, or NULL,
+#'   using the same map coordinate system as `x`.
+# -----------------------------------------------------------------------------
 selectIntersecting <- function(x, region) {
-  # An empty candidate set or region has no spatially related features to select.
+  # Empty inputs leave no shapes to select.
   if (is.null(x) || !nrow(x) || is.null(region) || !nrow(region)) {
     return(NULL)
   }
-  # Use an inexpensive relationship predicate before later exact geometry work.
+  # Test which shapes overlap or touch, without cutting them to the region.
   keep <- terra::is.related(x, region, "intersects")
   if (!any(keep)) {
     return(NULL)
   }
-  # Preserve original attributes here because hydro_class is needed downstream.
+  # Keep original data columns because later steps need hydro_class.
   x[keep, ]
 }
 
-#' Remove mapped water without accepting invalid overlay geometry
+# -----------------------------------------------------------------------------
+#' Remove mapped water and check that the resulting shapes are valid
 #'
-#' GEOS can return nested shells when subtracting complex valid polygons.
-#' Retrying the same exact difference in smaller rectangles avoids that case
-#' without snapping coordinates or changing buffer widths. Only invalid results
-#' trigger subdivision; failure after eight levels stops rather than clamps.
+#' GEOS can return polygon outlines wrongly nested inside one another when
+#' subtracting complicated valid shapes. Retry the same subtraction in smaller
+#' rectangles without rounding coordinates or changing buffer widths. Only invalid
+#' results cause this splitting; failure after eight levels stops with an error.
+#'
+#' @param area Polygon SpatVector to subtract from, or NULL, using the same map
+#'   coordinate system as `water`; invalid inputs are repaired before subtraction.
+#' @param water Polygon SpatVector of mapped lake interiors to remove, or NULL.
+#'   If either input is NULL, `area` is returned unchanged.
+#' @param depth Integer number of times the area has been split; default 0L.
+#'   An invalid result at depth 8L stops; earlier failures split the area into
+#'   four rectangles and retry.
+# -----------------------------------------------------------------------------
 subtractLakeInteriors <- function(area, water, depth = 0L) {
+  # Overall sequence: repair invalid inputs, subtract water, and check the result.
+  # If the result is invalid, retry smaller portions and check their merged result.
+  # Without both inputs, there is nothing to subtract.
   if (is.null(area) || is.null(water)) {
     return(area)
   }
-  # Intersections can also introduce nested shells; repair operands, not the
-  # difference, because repairing the latter alone can put lake water back.
+  # Intersections can also create wrongly nested outlines. Repair the inputs,
+  # not the subtraction result: repairing only the result can put lake water back.
   if (!all(terra::is.valid(area))) {
     area <- terra::makeValid(area)
   }
   if (!all(terra::is.valid(water))) {
     water <- terra::makeValid(water)
   }
+  # Remove water and accept only an empty result or valid shapes.
   result <- polygonOnly(terra::erase(area, water))
   if (is.null(result) || all(terra::is.valid(result))) {
     return(result)
@@ -123,12 +171,16 @@ subtractLakeInteriors <- function(area, water, depth = 0L) {
   if (depth >= 8L) {
     stop("Lake-interior subtraction remains invalid after subdivision.")
   }
+  # Retry invalid results separately in four rectangles, up to eight levels deep.
   boxes <- terra::as.polygons(terra::rast(
     terra::ext(area),
     nrows = 2L,
     ncols = 2L,
     crs = terra::crs(area)
   ))
+  # Each retry receives only the area and water in its rectangle. This is a
+  # recursive call, not a new helper definition; splitting preserves coordinates
+  # but costs extra intersections and may require several levels.
   parts <- lapply(seq_len(nrow(boxes)), function(i) {
     subtractLakeInteriors(
       intersectPolygons(area, boxes[i, ]),
@@ -136,6 +188,7 @@ subtractLakeInteriors <- function(area, water, depth = 0L) {
       depth = depth + 1L
     )
   })
+  # Dissolve the four results and check that merging did not create invalid shapes.
   result <- unionPolygons(parts)
   if (!is.null(result) && !all(terra::is.valid(result))) {
     stop("Lake-interior subtraction is invalid after merging subdivisions.")
@@ -143,21 +196,43 @@ subtractLakeInteriors <- function(area, water, depth = 0L) {
   result
 }
 
+# -----------------------------------------------------------------------------
 #' Build the lake-and-buffer area of one tile
 #'
-#' tileBox is a grid-aligned polygon. Inputs have the same projected metre CRS.
-#' jurisdiction has jurisdiction_code; policy has jurisdiction and the four
-#' hydro_class columns. Empty classes are valid. Preparation resolves fallbacks.
-#' Buffers use GEOS polygonal circular arcs (30 segments per quadrant), not a
-#' distance raster. "Exact" coverage refers to the resulting vector polygons.
+#' tileBox follows the raster grid edges. Inputs use the same map coordinate
+#' system, measured in metres. jurisdiction has jurisdiction_code; policy has
+#' jurisdiction and the four hydro_class columns. Classes may be empty; any
+#' missing-policy choices must already be resolved during preparation.
+#' GEOS builds buffer curves from straight edges (30 per quarter circle), not
+#' distances stored in raster cells. "Exact" coverage uses these resulting polygons.
 #'
 #' setLakeInteriorTo1 must be one non-missing logical value (default TRUE).
-#' TRUE unions all mapped lake interiors with the buffers, regardless of lake
+#' TRUE combines all mapped lake interiors with the buffers, regardless of lake
 #' buffer width or water-surface jurisdiction coverage. FALSE subtracts the
-#' union of all mapped lake interiors from every buffer, including stream
-#' overlaps, while retaining exterior shoreline buffers. This changes geometry,
-#' not whole raster-cell values. Returns dissolved geometry only, or NULL when
-#' no area remains; inputs are unchanged.
+#' combined area of all mapped lake interiors from every buffer, including stream
+#' overlaps, while keeping buffers outside shorelines. This changes shapes,
+#' not whole raster-cell values. Returns dissolved shapes only, or NULL when
+#' no area remains; inputs are unchanged. Dissolve merges overlapping areas.
+#'
+#' @param tileBox Polygon SpatVector following the tile's raster grid edges,
+#'   using the same metre-based map coordinate system as all other shapes.
+#' @param studyArea Polygon SpatVector defining the study boundary.
+#' @param jurisdiction Polygon SpatVector with `jurisdiction_code` values
+#'   matching the prepared policy's `jurisdiction` values.
+#' @param policy Data frame with prepared `jurisdiction` values and numeric,
+#'   nonnegative widths in metres in `small_stream`, `large_stream`,
+#'   `small_lake` and `large_lake` columns.
+#' @param streams Line SpatVector with `hydro_class` equal to `small_stream`
+#'   or `large_stream`, or NULL when no streams are present.
+#' @param lakes Polygon SpatVector with `hydro_class` equal to `small_lake`
+#'   or `large_lake`, or NULL when no lakes are present.
+#' @param tileInStudy Polygon SpatVector of the tile inside the study boundary,
+#'   or NULL for no area; defaults to `intersectPolygons(tileBox, studyArea)`.
+#' @param maxWidth One number giving the largest buffer width in metres; defaults
+#'   to the maximum of the four policy width columns. Used to select nearby shapes.
+#' @param setLakeInteriorTo1 One non-missing TRUE/FALSE value; default TRUE includes
+#'   all mapped lake interiors. FALSE removes them from the combined buffers.
+# -----------------------------------------------------------------------------
 buildLakeBufferArea <- function(
   tileBox,
   studyArea,
@@ -174,6 +249,10 @@ buildLakeBufferArea <- function(
   )])),
   setLakeInteriorTo1 = TRUE
 ) {
+  # Overall sequence: find nearby sources and receiving jurisdictions, build
+  # buffers by class and width, clip them to the receiving areas, then combine
+  # them with or subtract mapped lake water and return the dissolved result.
+  # Check the lake-interior choice before building any shapes.
   if (
     !is.logical(setLakeInteriorTo1) ||
       length(setLakeInteriorTo1) != 1L ||
@@ -181,27 +260,35 @@ buildLakeBufferArea <- function(
   ) {
     stop("setLakeInteriorTo1 must be one non-missing logical value.")
   }
-  # Direct callers get the same defaults; tiled callers reuse their prepared tile area and width.
+  # Stop early if this tile has no area inside the study boundary.
   if (is.null(tileInStudy)) {
     return(NULL)
   }
+  # Find jurisdictions that overlap or touch this tile's study area.
+  # This helper selects whole jurisdiction shapes; the later intersections
+  # cut them to the tile before any buffer is assigned.
   receiving <- selectIntersecting(jurisdiction, tileInStudy)
   # These names pair policy columns with the corresponding stream and lake classes.
   widths <- c("small_stream", "large_stream", "small_lake", "large_lake")
-  # A bounding-box margin selects whole features. Buffering later uses a trimmed copy
+  # A margin around the tile's enclosing rectangle selects whole shapes.
+  # Buffering later uses a trimmed copy
   # confined to the area around the jurisdictions (see below); the trim edge is
   # always beyond the buffer reach of every jurisdiction, so it cannot leave an
   # artificial shoreline or line endpoint inside a jurisdiction.
   e <- as.vector(terra::ext(tileBox)) +
     c(-maxWidth, maxWidth, -maxWidth, maxWidth)
   marginBox <- terra::as.polygons(terra::ext(e), crs = terra::crs(tileBox))
-  # Retain all source features that could reach the tile after the widest buffer.
+  # Keep all streams and lakes that could reach the tile after the widest buffer.
   nearStreams <- selectIntersecting(streams, marginBox)
   nearLakes <- selectIntersecting(lakes, marginBox)
+  # Collect contributions as separate pieces until all classes and widths are
+  # processed; unionPolygons() later merges overlaps rather than counting them twice.
   pieces <- list()
   if (!is.null(receiving)) {
     # Match each receiving jurisdiction to its unique policy row by jurisdiction code.
     keys <- as.character(receiving$jurisdiction_code)
+    # Each position in rows corresponds to the same position in receiving, so
+    # class widths and clipped jurisdiction shapes stay aligned in the loops.
     rows <- match(keys, as.character(policy$jurisdiction))
     if (anyNA(rows)) {
       stop(
@@ -216,8 +303,9 @@ buildLakeBufferArea <- function(
     })
     # Work class by class (small/large stream, small/large lake).
     for (cl in widths) {
+      # The class name selects both a policy column and the matching source layer.
       source <- if (grepl("stream$", cl)) nearStreams else nearLakes
-      # Select the requested source class without altering the original streams and lakes.
+      # Select the requested class without altering the original streams and lakes.
       source <- if (is.null(source)) {
         NULL
       } else {
@@ -228,22 +316,21 @@ buildLakeBufferArea <- function(
       }
       # Width of this class in each jurisdiction. Jurisdictions that share a width
       # share one buffer, because buffering is the same whichever jurisdiction
-      # the result is later assigned to. With the fringe pieces, a province can
+      # the result is later assigned to. With uncovered edge pieces, a province can
       # appear as several jurisdictions, so sharing avoids repeating the work.
       classWidths <- policy[[cl]][rows]
       # A zero width contributes no buffered band for this class and jurisdiction.
       for (width in unique(classWidths[classWidths > 0])) {
         # Jurisdictions that use this width and have area in the tile.
-        sameWidth <- which(
-          classWidths == width & !vapply(tileJurisdictions, is.null, NA)
-        )
+        sameWidth <- which(classWidths == width & !vapply(tileJurisdictions, is.null, NA))
         if (!length(sameWidth)) {
           next
         }
-        # Step 1, select: keep only features whose buffer can reach at least one
-        # of these jurisdictions (feature touches the jurisdiction's bounding box
-        # grown by the width). Features that cannot reach any are never buffered.
-        # Extents are built from plain vectors: terra's ext + numeric shifts them.
+        # Step 1, select: keep only shapes that overlap or touch a jurisdiction's
+        # enclosing rectangle enlarged by the width. Shapes outside all these
+        # rectangles cannot reach a jurisdiction and are never buffered.
+        # Add margins to plain coordinate vectors: adding numbers directly to a
+        # terra extent moves its box rather than enlarging it.
         reachable <- Reduce(
           `|`,
           lapply(sameWidth, function(j) {
@@ -262,17 +349,15 @@ buildLakeBufferArea <- function(
         }
         # Step 2, trim: very large lakes (such as the Great Lakes) have hundreds of
         # thousands of vertices, and buffering cost grows with vertex count. Trim
-        # the selected features to the bounding box of the jurisdictions that use
+        # the selected shapes to the enclosing rectangle of jurisdictions that use
         # this width, grown by twice the width, then buffer the trimmed copy.
         # Why the result inside the jurisdictions is unchanged: a buffer at a point
-        # depends only on source within one width of that point. The trim edge
-        # lies at least two widths beyond every jurisdiction, so no point in a
-        # jurisdiction sees it. The extra width is a safety margin.
+        # depends only on streams or lakes within one width of that point. The
+        # trim edge lies at least two widths beyond every jurisdiction, so it
+        # cannot change a buffer inside one. The extra width is a safety margin.
         sameWidthExtents <- do.call(
           rbind,
-          lapply(sameWidth, function(j) {
-            as.vector(terra::ext(tileJurisdictions[[j]]))
-          })
+          lapply(sameWidth, function(j) { as.vector(terra::ext(tileJurisdictions[[j]])) })
         )
         trimBox <- terra::ext(
           min(sameWidthExtents[, 1]) - 2 * width,
@@ -283,11 +368,9 @@ buildLakeBufferArea <- function(
         trimmed <- terra::crop(polygonOnly(source[reachable, ]), trimBox)
         # Step 3, buffer once per class and width, shared by all the
         # jurisdictions in sameWidth below.
-        buffered <- terra::buffer(
-          trimmed,
-          width = width,
-          quadsegs = 30
-        )
+        # Buffer curves are polygon approximations: more segments cost more work,
+        # while exact cell coverage later measures these constructed polygons.
+        buffered <- terra::buffer(trimmed, width = width, quadsegs = 30)
         # Step 4, clip: assign the buffered area to each jurisdiction (see
         # clipToJurisdiction for why most buffers skip the precise clip).
         for (j in sameWidth) {
@@ -299,6 +382,8 @@ buildLakeBufferArea <- function(
     }
   }
   # Use all mapped water, regardless of policy or shoreline distance, for either mode.
+  # Use the selected original lake shapes, not the trimmed copies used to buffer.
+  # This keeps mapped interiors independent of jurisdiction widths and coverage.
   water <- intersectPolygons(nearLakes, tileInStudy)
   if (setLakeInteriorTo1 && !is.null(water)) {
     pieces[[length(pieces) + 1L]] <- water

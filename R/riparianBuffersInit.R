@@ -1,17 +1,35 @@
+# Module setup lives here: riparianBuffersInit checks required simulation inputs
+# and settings, prepares the data, and saves coverage and a record of its sources.
+# Keeping these steps together separates SpaDES event handling and output folders
+# from the spatial processing and input checks that other functions can reuse.
+
+# -----------------------------------------------------------------------------
 #' SpaDES `init` event: build the riparian coverage raster once
 #'
 #' Checks that `studyArea` and `targetRasterGrid` exist, refuses to continue if an
 #' optional input was promised by another module but is missing, and validates
 #' this module's parameters, including the logical `setLakeInteriorTo1`.
 #' Then runs `prepareRiparianInputs` and `fractionalCoverage` and stores the
-#' raster and its provenance in `sim$Riparian`. Files go to this module's
+#' raster and a record of its sources in `sim$Riparian`. Files go to this module's
 #' own folders so the original module's outputs are untouched.
 #' setLakeInteriorTo1 defaults to TRUE; FALSE excludes all mapped lake interiors
-#' from the buffer geometry, not whole mixed raster cells. The result records
-#' this choice and lakeInteriorsExcluded = !setLakeInteriorTo1; full-cell area
-#' remains the denominator in both modes.
+#' from the buffer shapes, not whole cells containing both lake and buffer.
+#' The result records this choice and lakeInteriorsExcluded = !setLakeInteriorTo1;
+#' full-cell area is used to calculate the fraction in both modes.
+#' clipStudyAreaToJurisdiction defaults to FALSE. TRUE clips the module's working
+#' copy of the study area to the area covered by jurisdictions and skips assigning small
+#' uncovered land pieces to neighbours. The shared studyArea and target raster
+#' grid are never changed.
+#'
+#' @param sim A SpaDES.core simList (required; no default), containing studyArea,
+#'   targetRasterGrid, RiparianBuffers parameters and paths, and any supplied
+#'   jurisdiction, policy, stream and lake inputs. Receives the Riparian result;
+#'   shared spatial inputs are not modified.
+# -----------------------------------------------------------------------------
 riparianBuffersInit <- function(sim) {
-  # Require spatial context before preparing any optional data or writing outputs.
+  # Overall sequence: check upstream objects and settings, prepare local inputs,
+  # calculate coverage, then attach the result and its provenance to the simulation.
+  # Require the study boundary and grid before preparing data or writing files.
   required <- c("studyArea", "targetRasterGrid")
   for (name in required) {
     if (is.null(sim[[name]])) {
@@ -22,13 +40,8 @@ riparianBuffersInit <- function(sim) {
       )
     }
   }
-  # An upstream promise must be fulfilled; downloading a competing fallback is unsafe.
-  optional <- c(
-    "jurisdiction",
-    "riparianBufferPolicy",
-    "hydrologyStreams",
-    "hydrologyLakes"
-  )
+  # If another module is meant to supply an input, do not download a replacement.
+  optional <- c("jurisdiction", "riparianBufferPolicy", "hydrologyStreams", "hydrologyLakes")
   for (name in optional) {
     if (is.null(sim[[name]]) && SpaDES.core::suppliedElsewhere(name, sim)) {
       stop(
@@ -39,11 +52,12 @@ riparianBuffersInit <- function(sim) {
       )
     }
   }
-  # Read only this module's processing controls, not the original module's parameters.
+  # Read this module's settings, not the original module's settings.
+  # Validate them before passing sizes, choices or worker counts to later steps.
   params <- SpaDES.core::P(sim, module = "RiparianBuffers")
   tile <- params$tileCells
   export <- params$exportVectorBuffer
-  # Reject invalid tile sizes before coercion to integer or allocation of raster stripes.
+  # Check tile size before converting it to an integer or reserving raster memory.
   if (
     !is.numeric(tile) ||
       length(tile) != 1L ||
@@ -59,19 +73,17 @@ riparianBuffersInit <- function(sim) {
   if (!is.logical(export) || length(export) != 1L || is.na(export)) {
     stop("exportVectorBuffer must be one non-missing logical value.")
   }
+  # Both switches change the meaning of the result, so reject ambiguous values.
   lakeInterior <- params$setLakeInteriorTo1
   clipStudy <- params$clipStudyAreaToJurisdiction
   if (!is.logical(clipStudy) || length(clipStudy) != 1L || is.na(clipStudy)) {
     stop("clipStudyAreaToJurisdiction must be one non-missing logical value.")
   }
-  if (
-    !is.logical(lakeInterior) ||
-      length(lakeInterior) != 1L ||
-      is.na(lakeInterior)
-  ) {
+  if (!is.logical(lakeInterior) || length(lakeInterior) != 1L || is.na(lakeInterior)) {
     stop("setLakeInteriorTo1 must be one non-missing logical value.")
   }
-  # Zero disables fringe assignment and keeps the strict check that all land has a jurisdiction.
+  # Check limits for assigning small uncovered land pieces and including nearby data.
+  # A zero fringe limit requires all non-lake land to already have a jurisdiction.
   fringeMax <- params$fringeMaxArea_km2
   if (
     !is.numeric(fringeMax) ||
@@ -92,6 +104,9 @@ riparianBuffersInit <- function(sim) {
   ) {
     stop("jurisdictionMargin_m must be one finite nonnegative number.")
   }
+  # The margin includes nearby features that can reach the study area even if
+  # their original shapes lie outside it. Check execution and resume controls next.
+  # Check how many workers to use and whether to reuse finished tiles.
   workers <- params$workers
   if (
     !is.numeric(workers) ||
@@ -107,7 +122,7 @@ riparianBuffersInit <- function(sim) {
   if (!is.logical(resume) || length(resume) != 1L || is.na(resume)) {
     stop("resume must be one non-missing logical value.")
   }
-  # Isolate all writable products from the original module's files and caches.
+  # Keep new output, working files and cached inputs separate from the original module.
   paths <- SpaDES.core::paths(sim)
   input <- SpaDES.core::inputPath(sim)
   output <- file.path(SpaDES.core::outputPath(sim), "RiparianBuffers")
@@ -119,7 +134,11 @@ riparianBuffersInit <- function(sim) {
   scratch <- file.path(scratchRoot, "RiparianBuffers")
   cache <- file.path(input, "RiparianBuffers")
   moduleDir <- file.path(SpaDES.core::modulePath(sim), "RiparianBuffers")
-  # Validate supplied inputs, obtain missing sources, and select whole streams and lakes within the margin.
+  # Check inputs, obtain missing data, and select whole streams and lakes nearby.
+  # Preparation checks jurisdiction overlaps in either mode. Clipping retains
+  # only the local intersection with jurisdiction coverage and skips fringe
+  # assignment; otherwise small non-lake gaps may be assigned to neighbours,
+  # or checked strictly when the fringe limit is zero. Shared inputs stay intact.
   prepared <- prepareRiparianInputs(
     studyArea = sim$studyArea,
     targetRasterGrid = sim$targetRasterGrid,
@@ -139,7 +158,9 @@ riparianBuffersInit <- function(sim) {
   # Create the output folders only after the inputs have been checked.
   dir.create(output, recursive = TRUE, showWarnings = FALSE)
   dir.create(scratch, recursive = TRUE, showWarnings = FALSE)
-  # Build and merge the lake-and-buffer areas, then calculate the tiled cell coverage.
+  # Build and merge lake-and-buffer areas, then calculate cell coverage tile by tile.
+  # The lake switch includes interiors or removes them from buffers; either way
+  # fractions use the whole cell area, and cells outside the local study area are NA.
   result <- fractionalCoverage(
     studyArea = prepared$studyArea,
     targetRasterGrid = prepared$targetRasterGrid,
@@ -157,7 +178,9 @@ riparianBuffersInit <- function(sim) {
     clipStudyAreaToJurisdiction = clipStudy
   )
   # Prepared copies of the inputs stay local; common input objects are unchanged.
-  # Attach scientific conventions and provenance to the raster and export paths.
+  # Save calculation choices and source details with the raster and export paths.
+  # These records distinguish the two clipping and lake modes and explain the
+  # policy, projection, source and repair choices behind the resulting fractions.
   sim$Riparian <- c(
     result,
     list(
